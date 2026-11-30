@@ -47,6 +47,7 @@ pipeline {
             steps {
                 sh '''
                     docker build \
+                      --build-arg VITE_API_BASE_URL=/api/v1 \
                       -t ${DOCKERHUB_USER}/centrallog-frontend:${BUILD_NUMBER} \
                       ./frontend
                 '''
@@ -105,11 +106,25 @@ pipeline {
                 }
             }
         }
+
+        stage('Deploy Application') {
+            steps {
+                sh '''
+                    set -e
+
+                    echo "Deploying CentralLog Build ${BUILD_NUMBER}"
+
+                    bash -n scripts/deploy.sh
+
+                    bash scripts/deploy.sh "${BUILD_NUMBER}"
+                '''
+            }
+        }
     }
 
     post {
         success {
-            echo 'CentralLog images built and pushed successfully!'
+            echo 'CentralLog images built, pushed and deployed successfully!'
         }
 
         failure {
@@ -120,4 +135,4 @@ pipeline {
             echo "Pipeline execution finished: Build #${BUILD_NUMBER}"
         }
     }
-}                   
+}

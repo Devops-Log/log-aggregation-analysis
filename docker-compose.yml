@@ -24,7 +24,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: centrallog-backend:latest
+    image: "${BACKEND_IMAGE:-centrallog-backend:latest}"
     container_name: centrallog-backend
     env_file:
       - ./backend/.env.local
@@ -41,7 +41,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api/v1
-    image: centrallog-frontend:latest
+    image: "${FRONTEND_IMAGE:-centrallog-frontend:latest}"
     container_name: centrallog-frontend
     ports:
       - "5173:80"
