@@ -3,6 +3,10 @@ pipeline {
         label 'rootless-docker'
     }
 
+    triggers {
+        pollSCM("H/2 * * * *")
+    }
+
     options {
         timestamps()
         disableConcurrentBuilds()
