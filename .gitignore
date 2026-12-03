@@ -26,3 +26,24 @@ Thumbs.db
 # mongo.env
 mongo.env
 backend/.env.local
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Azure credentials and private keys
+.azure/
+*.pem
+*.key
+
+# Jenkins agent
+agent.jar
