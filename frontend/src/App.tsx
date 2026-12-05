@@ -65,6 +65,7 @@ export function App() {
               <Route element={<ProtectedRoute />}>
                 <Route element={<DashboardLayout />}>
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                  <Route path="/analytics" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/logs" element={<LogExplorerPage />} />
                   <Route path="/applications" element={<ApplicationsPage />} />
