@@ -8,7 +8,9 @@ import { EmptyState } from './components/ui/EmptyState';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
+import { ApplicationsPage } from './pages/ApplicationsPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { LogExplorerPage } from './pages/LogExplorerPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -64,26 +66,8 @@ export function App() {
                 <Route element={<DashboardLayout />}>
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
-                  <Route
-                    path="/logs"
-                    element={
-                      <ModulePlaceholder
-                        title="Log Explorer"
-                        phase="Upcoming Module"
-                        description="Advanced full-text search, time-range filtering, live log tailing, and structured metadata export will be activated here."
-                      />
-                    }
-                  />
-                  <Route
-                    path="/applications"
-                    element={
-                      <ModulePlaceholder
-                        title="Applications & Services"
-                        phase="Upcoming Module"
-                        description="Service health overview, throughput telemetry, and error budget tracking across microservices."
-                      />
-                    }
-                  />
+                  <Route path="/logs" element={<LogExplorerPage />} />
+                  <Route path="/applications" element={<ApplicationsPage />} />
                   <Route
                     path="/alerts"
                     element={
