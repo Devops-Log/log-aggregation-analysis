@@ -39,6 +39,21 @@ export interface ErrorSpikeSummary {
   summary: string;
 }
 
+export interface TimeseriesBucket {
+  bucket: string;
+  timestamp: string;
+  total: number;
+  errors: number;
+  warnings: number;
+  info: number;
+}
+
+export interface AnalyticsTimeseriesResult {
+  range: AnalyticsRange;
+  granularity: '5m' | 'hour' | 'day';
+  series: TimeseriesBucket[];
+}
+
 export interface AnalyticsSummaryResult {
   range: AnalyticsRange;
   windowStart: string;
@@ -273,5 +288,131 @@ export async function getAnalyticsSummary(
       deltaPercent,
       summary,
     },
+  };
+}
+
+interface TimeseriesAggRow {
+  timestamp: Date;
+  bucket: string;
+  total: number;
+  errors: number;
+  warnings: number;
+  info: number;
+}
+
+function formatUtcBucket(date: Date, granularity: '5m' | 'hour' | 'day'): string {
+  const iso = date.toISOString();
+  if (granularity === 'day') {
+    return iso.slice(0, 10);
+  }
+  return iso.slice(11, 16);
+}
+
+function alignToBucketStart(
+  date: Date,
+  granularity: '5m' | 'hour' | 'day'
+): Date {
+  const aligned = new Date(date);
+  if (granularity === 'day') {
+    aligned.setUTCHours(0, 0, 0, 0);
+  } else if (granularity === 'hour') {
+    aligned.setUTCMinutes(0, 0, 0);
+  } else {
+    const mins = aligned.getUTCMinutes();
+    aligned.setUTCMinutes(Math.floor(mins / 5) * 5, 0, 0);
+  }
+  return aligned;
+}
+
+export async function getAnalyticsTimeseries(
+  filters: AnalyticsFilterInput = {}
+): Promise<AnalyticsTimeseriesResult> {
+  const range = normalizeRange(filters.range);
+  const { startDate, endDate } = resolveRangeWindow(range);
+  const matchStage = buildAnalyticsMatchStage({
+    startDate,
+    endDate,
+    applicationId: filters.applicationId,
+  });
+
+  const granularity: '5m' | 'hour' | 'day' =
+    range === '1h' ? '5m' : range === '24h' ? 'hour' : 'day';
+
+  const dateTruncSpec =
+    granularity === '5m'
+      ? { date: '$timestamp', unit: 'minute', binSize: 5 }
+      : granularity === 'hour'
+        ? { date: '$timestamp', unit: 'hour' }
+        : { date: '$timestamp', unit: 'day' };
+
+  const dateFormat = granularity === 'day' ? '%Y-%m-%d' : '%H:%M';
+
+  const rows = await Log.aggregate<TimeseriesAggRow>([
+    { $match: matchStage },
+    {
+      $group: {
+        _id: { $dateTrunc: dateTruncSpec },
+        total: { $sum: 1 },
+        errors: {
+          $sum: {
+            $cond: [{ $in: ['$level', ['ERROR', 'CRITICAL']] }, 1, 0],
+          },
+        },
+        warnings: {
+          $sum: { $cond: [{ $eq: ['$level', 'WARN'] }, 1, 0] },
+        },
+        info: {
+          $sum: { $cond: [{ $in: ['$level', ['INFO', 'DEBUG']] }, 1, 0] },
+        },
+      },
+    },
+    { $sort: { _id: 1 } },
+    {
+      $project: {
+        _id: 0,
+        timestamp: '$_id',
+        bucket: { $dateToString: { format: dateFormat, date: '$_id' } },
+        total: 1,
+        errors: 1,
+        warnings: 1,
+        info: 1,
+      },
+    },
+  ]);
+
+  const bucketMap = new Map<number, TimeseriesAggRow>();
+  for (const row of rows) {
+    const key = alignToBucketStart(new Date(row.timestamp), granularity).getTime();
+    bucketMap.set(key, row);
+  }
+
+  const stepMs =
+    granularity === '5m'
+      ? 5 * 60 * 1000
+      : granularity === 'hour'
+        ? 60 * 60 * 1000
+        : 24 * 60 * 60 * 1000;
+
+  const series: TimeseriesBucket[] = [];
+  const cursor = alignToBucketStart(startDate, granularity).getTime();
+  const limitTs = alignToBucketStart(endDate, granularity).getTime();
+
+  for (let ts = cursor; ts <= limitTs; ts += stepMs) {
+    const existing = bucketMap.get(ts);
+    const slotDate = new Date(ts);
+    series.push({
+      bucket: existing?.bucket ?? formatUtcBucket(slotDate, granularity),
+      timestamp: slotDate.toISOString(),
+      total: existing?.total ?? 0,
+      errors: existing?.errors ?? 0,
+      warnings: existing?.warnings ?? 0,
+      info: existing?.info ?? 0,
+    });
+  }
+
+  return {
+    range,
+    granularity,
+    series,
   };
 }
