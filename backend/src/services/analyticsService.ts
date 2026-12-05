@@ -54,6 +54,32 @@ export interface AnalyticsTimeseriesResult {
   series: TimeseriesBucket[];
 }
 
+export type HealthStatus = 'healthy' | 'degraded' | 'critical';
+
+export interface ApplicationHealthStat {
+  id: string;
+  name: string;
+  environment: string;
+  isActive: boolean;
+  isRegistered: boolean;
+  apiKeyPrefix?: string;
+  totalLogs: number;
+  errorCount: number;
+  warnCount: number;
+  criticalCount: number;
+  sampleLogsCount: number;
+  errorRate: number;
+  healthStatus: HealthStatus;
+  healthScore: number;
+  healthReason: string;
+  lastLogAt: string | null;
+}
+
+export interface AnalyticsApplicationsResult {
+  range: AnalyticsRange;
+  applications: ApplicationHealthStat[];
+}
+
 export interface AnalyticsSummaryResult {
   range: AnalyticsRange;
   windowStart: string;
@@ -414,5 +440,282 @@ export async function getAnalyticsTimeseries(
     range,
     granularity,
     series,
+  };
+}
+
+interface AppLogAggRow {
+  _id: {
+    applicationId: mongoose.Types.ObjectId | null;
+    service: string;
+    environment: string;
+  };
+  totalLogs: number;
+  warnCount: number;
+  errorCount: number;
+  criticalCount: number;
+  recentCriticalCount: number;
+  sampleLogsCount: number;
+  lastLogAt: Date | null;
+}
+
+function deriveHealth(
+  totalLogs: number,
+  errorRate: number,
+  recentCriticalCount: number
+): {
+  healthStatus: HealthStatus;
+  healthScore: number;
+  healthReason: string;
+} {
+  if (recentCriticalCount > 0 || errorRate > 15) {
+    const reason =
+      recentCriticalCount > 0
+        ? `${recentCriticalCount} recent CRITICAL event${recentCriticalCount > 1 ? 's' : ''}`
+        : `High error rate (${errorRate}%)`;
+    return {
+      healthStatus: 'critical',
+      healthScore: Math.max(
+        5,
+        Math.round(100 - errorRate * 2 - recentCriticalCount * 20)
+      ),
+      healthReason: reason,
+    };
+  }
+
+  if (errorRate >= 5) {
+    return {
+      healthStatus: 'degraded',
+      healthScore: Math.max(40, Math.round(100 - errorRate * 2.5)),
+      healthReason: `Elevated error rate (${errorRate}%)`,
+    };
+  }
+
+  return {
+    healthStatus: 'healthy',
+    healthScore:
+      totalLogs === 0 ? 100 : Math.max(80, Math.round(100 - errorRate * 2)),
+    healthReason:
+      totalLogs === 0
+        ? 'No events in selected window'
+        : `Nominal (${errorRate}% error rate)`,
+  };
+}
+
+export async function getApplicationHealthStats(
+  filters: AnalyticsFilterInput = {}
+): Promise<AnalyticsApplicationsResult> {
+  const range = normalizeRange(filters.range);
+  const { startDate, endDate } = resolveRangeWindow(range);
+  const matchStage = buildAnalyticsMatchStage({
+    startDate,
+    endDate,
+    applicationId: filters.applicationId,
+  });
+
+  const recentCriticalCutoff = new Date(endDate.getTime() - 60 * 60 * 1000);
+
+  const appQuery: Record<string, unknown> = {};
+  if (filters.applicationId && filters.applicationId !== 'ALL') {
+    appQuery._id = new mongoose.Types.ObjectId(filters.applicationId);
+  }
+
+  const [registeredApps, aggRows] = await Promise.all([
+    Application.find(appQuery).sort({ createdAt: -1 }),
+    Log.aggregate<AppLogAggRow>([
+      { $match: matchStage },
+      {
+        $group: {
+          _id: {
+            applicationId: { $ifNull: ['$applicationId', null] },
+            service: '$service',
+            environment: '$environment',
+          },
+          totalLogs: { $sum: 1 },
+          warnCount: {
+            $sum: { $cond: [{ $eq: ['$level', 'WARN'] }, 1, 0] },
+          },
+          errorCount: {
+            $sum: { $cond: [{ $eq: ['$level', 'ERROR'] }, 1, 0] },
+          },
+          criticalCount: {
+            $sum: { $cond: [{ $eq: ['$level', 'CRITICAL'] }, 1, 0] },
+          },
+          recentCriticalCount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$level', 'CRITICAL'] },
+                    { $gte: ['$timestamp', recentCriticalCutoff] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          sampleLogsCount: {
+            $sum: {
+              $cond: [{ $eq: ['$metadata.isSample', true] }, 1, 0],
+            },
+          },
+          lastLogAt: { $max: '$timestamp' },
+        },
+      },
+    ]),
+  ]);
+
+  const statsByAppId = new Map<
+    string,
+    {
+      totalLogs: number;
+      warnCount: number;
+      errorCount: number;
+      criticalCount: number;
+      recentCriticalCount: number;
+      sampleLogsCount: number;
+      lastLogAt: Date | null;
+    }
+  >();
+
+  const unlinkedRows: AppLogAggRow[] = [];
+
+  for (const row of aggRows) {
+    if (row._id.applicationId) {
+      const key = String(row._id.applicationId);
+      const prev = statsByAppId.get(key);
+      if (!prev) {
+        statsByAppId.set(key, {
+          totalLogs: row.totalLogs,
+          warnCount: row.warnCount,
+          errorCount: row.errorCount,
+          criticalCount: row.criticalCount,
+          recentCriticalCount: row.recentCriticalCount,
+          sampleLogsCount: row.sampleLogsCount,
+          lastLogAt: row.lastLogAt,
+        });
+      } else {
+        prev.totalLogs += row.totalLogs;
+        prev.warnCount += row.warnCount;
+        prev.errorCount += row.errorCount;
+        prev.criticalCount += row.criticalCount;
+        prev.recentCriticalCount += row.recentCriticalCount;
+        prev.sampleLogsCount += row.sampleLogsCount;
+        if (
+          row.lastLogAt &&
+          (!prev.lastLogAt || row.lastLogAt > prev.lastLogAt)
+        ) {
+          prev.lastLogAt = row.lastLogAt;
+        }
+      }
+    } else {
+      unlinkedRows.push(row);
+    }
+  }
+
+  const results: ApplicationHealthStat[] = registeredApps.map((app) => {
+    const stat = statsByAppId.get(app._id.toString()) ?? {
+      totalLogs: 0,
+      warnCount: 0,
+      errorCount: 0,
+      criticalCount: 0,
+      recentCriticalCount: 0,
+      sampleLogsCount: 0,
+      lastLogAt: null,
+    };
+
+    const combinedErrors = stat.errorCount + stat.criticalCount;
+    const errorRate =
+      stat.totalLogs > 0
+        ? Number(((combinedErrors / stat.totalLogs) * 100).toFixed(2))
+        : 0;
+    const health = deriveHealth(
+      stat.totalLogs,
+      errorRate,
+      stat.recentCriticalCount
+    );
+
+    return {
+      id: app._id.toString(),
+      name: app.name,
+      environment: app.environment,
+      isActive: app.isActive,
+      isRegistered: true,
+      apiKeyPrefix: app.apiKeyPrefix,
+      totalLogs: stat.totalLogs,
+      errorCount: stat.errorCount,
+      warnCount: stat.warnCount,
+      criticalCount: stat.criticalCount,
+      sampleLogsCount: stat.sampleLogsCount,
+      errorRate,
+      healthStatus: health.healthStatus,
+      healthScore: health.healthScore,
+      healthReason: health.healthReason,
+      lastLogAt: stat.lastLogAt ? new Date(stat.lastLogAt).toISOString() : null,
+    };
+  });
+
+  if (!filters.applicationId || filters.applicationId === 'ALL') {
+    for (const row of unlinkedRows) {
+      const combinedErrors = row.errorCount + row.criticalCount;
+      const errorRate =
+        row.totalLogs > 0
+          ? Number(((combinedErrors / row.totalLogs) * 100).toFixed(2))
+          : 0;
+      const health = deriveHealth(
+        row.totalLogs,
+        errorRate,
+        row.recentCriticalCount
+      );
+
+      results.push({
+        id: `service:${row._id.service}:${row._id.environment}`,
+        name: row._id.service,
+        environment: row._id.environment || 'production',
+        isActive: true,
+        isRegistered: false,
+        totalLogs: row.totalLogs,
+        errorCount: row.errorCount,
+        warnCount: row.warnCount,
+        criticalCount: row.criticalCount,
+        sampleLogsCount: row.sampleLogsCount,
+        errorRate,
+        healthStatus: health.healthStatus,
+        healthScore: health.healthScore,
+        healthReason: health.healthReason,
+        lastLogAt: row.lastLogAt ? new Date(row.lastLogAt).toISOString() : null,
+      });
+    }
+  }
+
+  results.sort((a, b) => b.totalLogs - a.totalLogs);
+
+  return {
+    range,
+    applications: results,
+  };
+}
+
+export async function getRecentActivity(
+  filters: AnalyticsFilterInput & { limit?: number } = {}
+) {
+  const range = normalizeRange(filters.range);
+  const { startDate, endDate } = resolveRangeWindow(range);
+  const matchStage = buildAnalyticsMatchStage({
+    startDate,
+    endDate,
+    applicationId: filters.applicationId,
+  });
+
+  const limit = Math.min(50, Math.max(1, Number(filters.limit) || 15));
+
+  const logs = await Log.find(matchStage)
+    .populate('applicationId', 'name environment apiKeyPrefix')
+    .sort({ timestamp: -1 })
+    .limit(limit);
+
+  return {
+    range,
+    logs,
   };
 }
