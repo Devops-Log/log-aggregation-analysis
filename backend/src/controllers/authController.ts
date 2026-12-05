@@ -1,100 +1,191 @@
-import { Request, Response } from 'express';
+import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { z } from 'zod';
-import { User } from '../models/User';
+import { env } from '../config/env';
+import { IUser, User } from '../models/User';
+import { AppError } from '../utils/AppError';
+import {
+  LoginInput,
+  RegisterInput,
+  UpdateProfileInput,
+} from '../validators/authValidator';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'centrallog_devops_secret_jwt_2026';
+function signToken(user: IUser): string {
+  return jwt.sign(
+    {
+      id: user._id.toString(),
+      email: user.email,
+      role: user.role,
+    },
+    env.JWT_SECRET,
+    { expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
+  );
+}
 
-const registerSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  role: z.enum(['admin', 'viewer']).optional().default('viewer'),
-});
+function serializeUser(user: IUser) {
+  return {
+    id: user._id.toString(),
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
 
-const loginSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(1, 'Password is required'),
-});
-
-export const register = async (req: Request, res: Response): Promise<void> => {
+export const register = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    const parseResult = registerSchema.safeParse(req.body);
-    if (!parseResult.success) {
-      res.status(400).json({ error: 'Validation failed', details: parseResult.error.format() });
-      return;
-    }
-
-    const { name, email, password, role } = parseResult.data;
+    const { name, email, password } = req.body as RegisterInput;
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      res.status(400).json({ error: 'User with this email already exists' });
+      next(new AppError('User with this email already exists', 409));
       return;
     }
 
-    const user = await User.create({ name, email, password, role });
+    // Always enforce role-safe 'viewer' default on self-registration
+    const user = await User.create({
+      name,
+      email,
+      password,
+      role: 'viewer',
+    });
 
-    const token = jwt.sign(
-      { id: user._id, email: user.email, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const token = signToken(user);
 
     res.status(201).json({
+      success: true,
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
+      user: serializeUser(user),
     });
-  } catch (error: any) {
-    console.error('Registration error:', error);
-    res.status(500).json({ error: 'Internal server error during registration' });
+  } catch (error) {
+    next(error);
   }
 };
 
-export const login = async (req: Request, res: Response): Promise<void> => {
+export const login = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    const parseResult = loginSchema.safeParse(req.body);
-    if (!parseResult.success) {
-      res.status(400).json({ error: 'Validation failed', details: parseResult.error.format() });
-      return;
-    }
-
-    const { email, password } = parseResult.data;
+    const { email, password } = req.body as LoginInput;
 
     const user = await User.findOne({ email });
     if (!user) {
-      res.status(401).json({ error: 'Invalid email or password' });
+      next(new AppError('Invalid email or password', 401));
       return;
     }
 
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
-      res.status(401).json({ error: 'Invalid email or password' });
+      next(new AppError('Invalid email or password', 401));
       return;
     }
 
-    const token = jwt.sign(
-      { id: user._id, email: user.email, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const token = signToken(user);
 
     res.json({
+      success: true,
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
+      user: serializeUser(user),
     });
-  } catch (error: any) {
-    console.error('Login error:', error);
-    res.status(500).json({ error: 'Internal server error during login' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getMe = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      next(new AppError('Authentication required', 401));
+      return;
+    }
+
+    const user = await User.findById(req.user.id).select('-password');
+    if (!user) {
+      next(new AppError('User not found', 404));
+      return;
+    }
+
+    res.json({
+      success: true,
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateProfile = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      next(new AppError('Authentication required', 401));
+      return;
+    }
+
+    const { name, currentPassword, newPassword } = req.body as UpdateProfileInput;
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      next(new AppError('User not found', 404));
+      return;
+    }
+
+    if (newPassword) {
+      if (!currentPassword) {
+        next(new AppError('Current password is required to set a new password', 400));
+        return;
+      }
+
+      const isCurrentValid = await user.comparePassword(currentPassword);
+      if (!isCurrentValid) {
+        next(new AppError('Current password is incorrect', 400));
+        return;
+      }
+
+      user.password = newPassword;
+    }
+
+    if (name) {
+      user.name = name;
+    }
+
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Profile updated successfully',
+      user: serializeUser(user),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listUsers = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const users = await User.find().select('-password').sort({ createdAt: -1 });
+    res.json({
+      success: true,
+      users: users.map(serializeUser),
+    });
+  } catch (error) {
+    next(error);
   }
 };
