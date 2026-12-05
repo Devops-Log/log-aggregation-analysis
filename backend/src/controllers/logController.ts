@@ -1,5 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
+import { env } from '../config/env';
+import { Application } from '../models/Application';
 import { Log, LogLevel } from '../models/Log';
 import {
   findLogById,
@@ -11,6 +14,7 @@ import { AppError } from '../utils/AppError';
 import {
   BatchIngestLogInput,
   IngestLogInput,
+  SeedLogsInput,
 } from '../validators/logValidator';
 
 const createLogSchema = z.object({
@@ -226,22 +230,66 @@ export const getMetrics = async (req: Request, res: Response): Promise<void> => 
   }
 };
 
-export const seedLogs = async (req: Request, res: Response): Promise<void> => {
+export const seedLogs = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    // Clear previous logs to provide a fresh realistic snapshot
-    await Log.deleteMany({});
+    if (env.NODE_ENV === 'production') {
+      next(
+        new AppError(
+          'Sample log generation is disabled in production environment',
+          403
+        )
+      );
+      return;
+    }
+
+    const { applicationId, count = 30 } = (req.body || {}) as SeedLogsInput;
+
+    let targetApp: {
+      id: mongoose.Types.ObjectId;
+      name: string;
+      environment: string;
+    } | null = null;
+
+    if (applicationId) {
+      if (!mongoose.Types.ObjectId.isValid(applicationId)) {
+        next(new AppError('Invalid applicationId format', 400));
+        return;
+      }
+
+      const appDoc = await Application.findById(applicationId);
+      if (!appDoc) {
+        next(new AppError('Target application not found', 404));
+        return;
+      }
+
+      targetApp = {
+        id: appDoc._id,
+        name: appDoc.name,
+        environment: appDoc.environment,
+      };
+    }
 
     const templates: Array<{
       service: string;
       level: LogLevel;
       message: string;
-      metadata: Record<string, any>;
+      metadata: Record<string, unknown>;
     }> = [
+      {
+        service: 'api-gateway',
+        level: 'DEBUG',
+        message: 'Resolved upstream route /api/v1/orders in 1.4ms',
+        metadata: { route: '/api/v1/orders', cacheHit: true, workerId: 3 },
+      },
       {
         service: 'api-gateway',
         level: 'INFO',
         message: 'HTTP GET /api/v1/users returned 200 OK in 14ms',
-        metadata: { clientIp: '192.168.1.45', userAgent: 'Mozilla/5.0', responseTimeMs: 14, httpStatus: 200 },
+        metadata: { clientIp: '192.168.1.45', responseTimeMs: 14, httpStatus: 200 },
       },
       {
         service: 'api-gateway',
@@ -257,15 +305,21 @@ export const seedLogs = async (req: Request, res: Response): Promise<void> => {
       },
       {
         service: 'auth-service',
+        level: 'DEBUG',
+        message: 'JWT signature verified using active rotation key kid_2026_04',
+        metadata: { kid: 'kid_2026_04', tokenType: 'Bearer' },
+      },
+      {
+        service: 'auth-service',
         level: 'INFO',
-        message: 'JWT Token issued successfully for user admin@centrallog.local',
-        metadata: { userId: 'usr_99a8b7c', role: 'admin', authProvider: 'local' },
+        message: 'JWT Token issued successfully for authenticated session',
+        metadata: { role: 'viewer', authProvider: 'local' },
       },
       {
         service: 'auth-service',
         level: 'WARN',
-        message: 'Failed login attempt for user user_dev@company.io from unknown IP',
-        metadata: { email: 'user_dev@company.io', clientIp: '198.51.100.42', attemptCount: 3 },
+        message: 'Failed login attempt detected from unfamiliar ASN',
+        metadata: { clientIp: '198.51.100.42', attemptCount: 3 },
       },
       {
         service: 'auth-service',
@@ -311,18 +365,6 @@ export const seedLogs = async (req: Request, res: Response): Promise<void> => {
       },
       {
         service: 'db-cluster',
-        level: 'INFO',
-        message: 'Replica set secondary node sync completed in 1.2s',
-        metadata: { node: 'mongo-sec-02.internal', oplogLagSec: 0 },
-      },
-      {
-        service: 'db-cluster',
-        level: 'WARN',
-        message: 'Slow query detected (>500ms): aggregate on logs collection',
-        metadata: { executionTimeMs: 842, queryFilter: '{ service: "payment-api" }' },
-      },
-      {
-        service: 'db-cluster',
         level: 'CRITICAL',
         message: 'Primary DB node storage capacity exceeded 90% threshold',
         metadata: { node: 'mongo-pri-01.internal', diskUsedGb: 450, diskTotalGb: 500 },
@@ -332,26 +374,40 @@ export const seedLogs = async (req: Request, res: Response): Promise<void> => {
     const mockLogs = [];
     const now = Date.now();
 
-    // Generate 36 realistic logs distributed across the last 24 hours
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < count; i++) {
       const template = templates[i % templates.length];
-      const randomMinutesAgo = Math.floor(Math.random() * (23 * 60 - 10)) + 10;
+      const randomMinutesAgo = Math.floor(Math.random() * (23 * 60 - 5)) + 5;
       const timestamp = new Date(now - randomMinutesAgo * 60 * 1000);
+      const traceId = `tr-${Math.random().toString(36).substring(2, 10)}`;
 
       mockLogs.push({
-        service: template.service,
+        ...(targetApp ? { applicationId: targetApp.id } : {}),
+        service: targetApp ? targetApp.name : template.service,
+        environment: targetApp ? targetApp.environment : 'development',
         level: template.level,
-        message: template.message + ` [Seq #${1000 + i}]`,
-        metadata: { ...template.metadata, eventSequence: 1000 + i, traceId: `trace-${Math.random().toString(36).substring(2, 9)}` },
+        message: `${template.message} [Seq #${1000 + i}]`,
+        traceId,
+        metadata: {
+          ...template.metadata,
+          isSample: true,
+          eventSequence: 1000 + i,
+          traceId,
+        },
         timestamp,
       });
     }
 
     await Log.insertMany(mockLogs);
 
-    res.status(201).json({ message: 'Successfully seeded 36 mock logs across services', count: mockLogs.length });
-  } catch (error: any) {
-    console.error('Error seeding logs:', error);
-    res.status(500).json({ error: 'Failed to seed log data' });
+    res.status(201).json({
+      success: true,
+      message: targetApp
+        ? `Generated ${mockLogs.length} sample logs for ${targetApp.name}`
+        : `Generated ${mockLogs.length} sample logs`,
+      count: mockLogs.length,
+      applicationId: targetApp ? targetApp.id.toString() : null,
+    });
+  } catch (error) {
+    next(error);
   }
 };
