@@ -10,63 +10,55 @@
 
 ### Completed Foundations
 - **Backend Core & Auth (`backend/`):**
-  - Zod fail-fast environment config (`backend/src/config/env.ts`), `AppError` + centralized `errorHandler` & `notFoundHandler`, Zod `validate` middleware, `protect` JWT middleware, and `authorize(...roles)` RBAC guard.
-  - Hardened auth endpoints (`/register`, `/login`, `/me`, `/profile`, admin `/users`) with `12/12` passing integration tests (`backend/tests/auth.test.ts`).
+  - Zod fail-fast environment config (`backend/src/config/env.ts`), `AppError` + centralized `errorHandler` & `notFoundHandler`, Zod `validate` middleware, `protect` JWT middleware, and `authorize(...roles)` RBAC guard (`12/12` auth/RBAC tests passing).
 - **Application Management, API Key Ingestion & Log Explorer:**
-  - `Application` model (`backend/src/models/Application.ts`) and SHA-256 key utility (`backend/src/utils/apiKey.ts`) generating `cl_live_<32hex>` keys, persisting only `apiKeyHash` (`select: false`) + `apiKeyPrefix` (`cl_live_xxxx`), and revealing raw keys once on creation/rotation.
-  - Extended `Log` model (`backend/src/models/Log.ts`) with `applicationId` (`ObjectId` ref), `environment`, `traceId`, `DEBUG | INFO | WARN | ERROR | CRITICAL` severities, compound index `{ applicationId: 1, level: 1, timestamp: -1 }`, and text index on `message`.
-  - Application CRUD & key rotation endpoints (`/api/v1/applications`, `/api/v1/applications/:id/rotate-key`) with JWT + RBAC enforcement.
-  - `X-API-Key` ingestion middleware (`backend/src/middleware/apiKeyAuth.ts`) and Zod-validated single (`POST /api/v1/logs/ingest`) & batch (`POST /api/v1/logs/ingest/batch`, max 500/req) ingestion endpoints.
-  - Server-side log search, filtering (`search`, `applicationId`, `service`, `level`, `environment`, `from`, `to`), sorting, pagination (`GET /api/v1/logs`), log detail (`GET /api/v1/logs/:id`), and dev/admin-scoped sample log generator (`POST /api/v1/logs/seed`).
-  - Frontend typed API modules (`applications.ts`, `logs.ts`, `types/log.ts`), `ApplicationsPage` (with `CreateAppModal` & one-time `ApiKeyModal` + cURL snippet), and `LogExplorerPage` (`LogFilterBar`, `LogTable`, `SeverityBadge`, `LogDetailDrawer`).
+  - `Application` model (`cl_live_<32hex>` keys, SHA-256 `apiKeyHash` + `apiKeyPrefix`), extended `Log` schema (`applicationId`, `environment`, `traceId`, `DEBUG | INFO | WARN | ERROR | CRITICAL`), `X-API-Key` ingestion (`POST /api/v1/logs/ingest`, `POST /api/v1/logs/ingest/batch`), server-side search/filter/sort/pagination (`GET /api/v1/logs`, `GET /api/v1/logs/:id`), `ApplicationsPage`, and `LogExplorerPage` (`5/5` log/app tests passing).
+- **Dashboard Analytics & Real-Time SSE Streaming:**
+  - MongoDB aggregation pipelines (`backend/src/services/analyticsService.ts`) computing KPI totals, error rates, spike detection (`$facet`), severity distribution, `$dateTrunc` / `$dateToString` time-series buckets (`1h`, `24h`, `7d`, `30d`), per-application health indicators (`healthy` <5%, `degraded` 5–15%, `critical` >15% or recent CRITICAL), and recent activity.
+  - Authenticated SSE broadcaster & stream endpoint (`backend/src/services/sseService.ts`, `GET /api/v1/logs/stream`) with 25s heartbeats, `X-Accel-Buffering: no` for Nginx compatibility, and disconnect cleanup.
+  - Frontend analytics client (`frontend/src/api/analytics.ts`), `useLogStream` SSE hook (`connected | reconnecting | paused | disconnected`), modular Recharts Dashboard (`KpiCards`, `LogVolumeChart`, `SeverityChart`, `AppComparisonChart`, `AppHealthGrid`, `RecentActivityTable`), and assembled `DashboardPage` with time-range switcher, application filter, pause/resume live stream toggle, and manual refresh.
 - **DevOps / Containerization (Protected — Untouched):**
   - `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, and `frontend/nginx.conf` remain unchanged.
 
 ---
 
-## 2. Application Management, Ingestion & Log Explorer Milestone Commits
+## 2. Dashboard Analytics & Real-Time SSE Milestone Commits
 
 | # | Hash | Commit Message | Key Deliverables |
 | :--- | :--- | :--- | :--- |
-| 1 | `0863064` | `feat(db): create Application model with hashed API key fields and indexes` | `Application.ts`, `utils/apiKey.ts` |
-| 2 | `c67de57` | `feat(db): extend Log schema with applicationId, environment, traceId, and text index` | `Log.ts` schema + `DEBUG` severity compatibility |
-| 3 | `a8ba309` | `feat(applications): implement Application CRUD and API key rotation endpoints` | `applicationController.ts`, `applicationRoutes.ts`, `applicationValidator.ts` |
-| 4 | `45feec9` | `feat(auth): add X-API-Key validation middleware for log ingestion` | `middleware/apiKeyAuth.ts` |
-| 5 | `4ddcc38` | `feat(logs): implement single and batch log ingestion endpoints with Zod validation` | `logValidator.ts`, `logService.ts`, `/ingest`, `/ingest/batch` |
-| 6 | `c4ee10d` | `feat(logs): implement server-side log search, filtering, sorting, and pagination API` | `queryLogs`, `findLogById`, `GET /logs`, `GET /logs/:id` |
-| 7 | `5b1bcfe` | `feat(logs): add dev-only application-scoped sample log generator endpoint` | App-scoped `POST /logs/seed` (`metadata.isSample: true`) |
-| 8 | `514fde6` | `feat(frontend): add typed API modules for applications and logs` | `api/applications.ts`, `api/logs.ts`, `types/log.ts` |
-| 9 | `85c49b1` | `feat(ui): build Applications management page with registration and key reveal modal` | `ApplicationsPage.tsx`, `CreateAppModal.tsx`, `ApiKeyModal.tsx` |
-| 10 | `593382a` | `feat(ui): create Log Explorer filter bar with search, severity, app, and date-range controls` | `LogFilterBar.tsx`, `frontend/.gitignore` `/logs` fix |
-| 11 | `f7e9913` | `feat(ui): build Log Explorer table with severity badges, monospace formatting, and pagination` | `LogTable.tsx`, `SeverityBadge.tsx` |
-| 12 | `483db9c` | `feat(ui): build Log Detail Drawer with structured JSON metadata inspector` | `LogDetailDrawer.tsx` |
-| 13 | `569c138` | `feat(ui): assemble LogExplorerPage with loading, empty, and error states` | `LogExplorerPage.tsx`, `App.tsx` route wiring |
-| 14 | `b88dee5` | `test(logs): add backend integration tests for API key ingestion and log search` | `backend/tests/logs.test.ts` (5 integration test suites) |
-| 15 | `HEAD` | `docs(progress): record application management, ingestion, and log explorer milestone` | Milestone record & analytics handover |
+| 1 | `d398827` | `feat(analytics): create MongoDB aggregation service for overview KPIs and severity breakdown` | `getAnalyticsSummary` + error spike facet |
+| 2 | `b4418c5` | `feat(analytics): add time-series log volume and error trend aggregation pipelines` | `getAnalyticsTimeseries` (`$dateTrunc` / `$dateToString`) |
+| 3 | `5cd2112` | `feat(analytics): add per-application log statistics and evidence-based health indicators` | `getApplicationHealthStats` + `getRecentActivity` |
+| 4 | `6be73e9` | `feat(analytics): expose analytics REST endpoints with date-range and app filtering` | `analyticsController.ts`, `analyticsRoutes.ts`, `server.ts` |
+| 5 | `4aabedf` | `feat(realtime): implement Server-Sent Events (SSE) broadcaster service for live logs` | `sseService.ts` + live broadcast on ingestion |
+| 6 | `add6701` | `feat(realtime): add authenticated SSE endpoint GET /api/v1/logs/stream` | `streamLogs` with Nginx `X-Accel-Buffering: no` |
+| 7 | `773cf60` | `feat(frontend): add typed analytics API client and useLogStream SSE hook` | `api/analytics.ts`, `hooks/useLogStream.ts`, `types/analytics.ts` |
+| 8 | `170b8fe` | `feat(ui): build Dashboard KPI summary cards with trend and health indicators` | `components/dashboard/KpiCards.tsx` |
+| 9 | `b99231c` | `feat(ui): build interactive Time-Series Log Volume & Error Trend chart` | `components/dashboard/LogVolumeChart.tsx` |
+| 10 | `2cc6e56` | `feat(ui): build Severity Distribution and Application Comparison charts` | `SeverityChart.tsx`, `AppComparisonChart.tsx` |
+| 11 | `207a369` | `feat(ui): build Application Health Grid and Recent Activity live table` | `AppHealthGrid.tsx`, `RecentActivityTable.tsx` |
+| 12 | `a3b3fd6` | `feat(ui): assemble DashboardPage with time-range selector, refresh, and live status badge` | `DashboardPage.tsx`, `App.tsx` (`/analytics` redirect) |
+| 13 | `f1b30dd` | `test(analytics): add backend integration tests for analytics aggregation endpoints` | `backend/tests/analytics.test.ts` (KPIs + live SSE stream) |
+| 14 | `9d4a9e1` | `test(ui): set up Vitest + React Testing Library and add Dashboard component tests` | `vitest.config.ts`, `DashboardPage.test.tsx` (4 tests) |
+| 15 | `HEAD` | `docs(progress): record dashboard analytics and real-time SSE streaming milestone` | Milestone record & alerting/admin handover |
 
-### New & Updated API Endpoints
-- `GET /api/v1/applications` (`protect`, `admin | viewer`) — List applications with optional `environment`, `isActive`, `search` filters.
-- `GET /api/v1/applications/:id` (`protect`, `admin | viewer`) — Fetch single application metadata (no `apiKeyHash`).
-- `POST /api/v1/applications` (`protect`, `admin`) — Register application and return raw `apiKey` once.
-- `PATCH /api/v1/applications/:id` (`protect`, `admin`) — Update application metadata or toggle `isActive`.
-- `POST /api/v1/applications/:id/rotate-key` (`protect`, `admin`) — Rotate API key, invalidating previous hash and returning new `apiKey` once.
-- `DELETE /api/v1/applications/:id` (`protect`, `admin`) — Delete application registration.
-- `POST /api/v1/logs/ingest` (`apiKeyAuth`) — Ingest a single validated log entry tagged with `req.application.id`.
-- `POST /api/v1/logs/ingest/batch` (`apiKeyAuth`) — Ingest up to 500 validated log entries per request.
-- `GET /api/v1/logs` — Server-side filtered, sorted, and paginated log query (`search`, `applicationId`, `service`, `level`, `environment`, `from`, `to`, `sortBy`, `sortOrder`, `page`, `limit`).
-- `GET /api/v1/logs/:id` — Fetch full log detail with populated application metadata.
-- `POST /api/v1/logs/seed` (`protect`, `admin`, non-prod) — Generate realistic sample logs (`metadata.isSample: true`) scoped to an optional `applicationId`.
+### New Analytics & Real-Time Endpoints
+- `GET /api/v1/analytics/summary` (`protect`) — Overview KPIs, severity breakdown, sample log count, and error spike summary (`range=1h|24h|7d|30d`, optional `applicationId`).
+- `GET /api/v1/analytics/timeseries` (`protect`) — Time-bucketed log volume & error trends (`5m` for `1h`, `hour` for `24h`, `day` for `7d`/`30d`).
+- `GET /api/v1/analytics/applications` (`protect`) — Per-application volume, error rate %, health score, and `healthy | degraded | critical` status.
+- `GET /api/v1/analytics/recent-activity` (`protect`) — Latest logs in window (`limit` up to 50).
+- `GET /api/v1/logs/stream` (`protect`, Bearer header or `?token=`) — SSE live log stream with `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, and 25s heartbeats.
 
 ### Verification Summary
 - **Backend TypeScript Build (`npm --prefix backend run build`):** Passed (`0` errors).
-- **Frontend Build (`npm --prefix frontend run build`):** Passed (`tsc -b && vite build`, `0` errors; `2,494` modules transformed).
-- **Backend Integration Tests (`npm --prefix backend test`):** Passed (`2` files, `17/17` tests — `12` in `auth.test.ts`, `5` in `logs.test.ts` using Vitest + Supertest with in-memory Mongoose model doubles).
-- **API Key Hygiene Audit:** Confirmed `apiKeyHash` is `select: false` and excluded in `toJSON`/`toObject`, and zero `console.*` statements log raw keys.
+- **Frontend Build (`npm --prefix frontend run build`):** Passed (`tsc -b && vite build`, `0` errors; `2,501` modules transformed).
+- **Backend Integration Tests (`npm --prefix backend test`):** Passed (`3` files, `20/20` tests — `12` in `auth.test.ts`, `5` in `logs.test.ts`, `3` in `analytics.test.ts` including live HTTP SSE streaming).
+- **Frontend Component Tests (`npm --prefix frontend test`):** Passed (`1` file, `4/4` tests in `DashboardPage.test.tsx` covering loading skeletons, KPI/health rendering, empty states, error retry, range switching, and pause toggle).
 
 ---
 
-## 3. Handover Notes for Analytics & Real-Time Monitoring Phase
-1. **Migrate `DashboardPage.tsx` to `apiClient`:** Replace raw `fetch` + `frontend/src/config.ts` with `logsApi` / `apiClient` and extend `GET /api/v1/logs/metrics` with optional `applicationId` and time-window aggregations (including `DEBUG` severity visualization).
-2. **Protect Read Endpoints Consistently:** Once `DashboardPage.tsx` uses `apiClient`, apply `protect` middleware to `GET /api/v1/logs`, `GET /api/v1/logs/:id`, and `GET /api/v1/logs/metrics`, and clean up unused `frontend/src/config.ts` and `frontend/src/components/Navbar.tsx`.
-3. **Real-Time Monitoring & Alerting:** Add live auto-refresh / SSE or polling controls on `DashboardPage` & `LogExplorerPage`, implement `Applications` analytics drill-downs, and build the Alert Rules & Incidents modules (`/alerts`).
-4. **Bundle Optimization:** Consider `React.lazy` route-level code splitting for Recharts-heavy pages to eliminate Vite's >500 kB chunk warning.
+## 3. Handover Notes for Alerting, Reporting & Administration Phase
+1. **Alert Rules & Incident Management (`/alerts`):** Add `AlertRule` and `AlertIncident` Mongoose models, evaluate threshold/keyword rules on log ingestion (`logService.ts`), expose alert CRUD/acknowledgment endpoints, and replace the `/alerts` placeholder in `frontend/src/App.tsx`.
+2. **Reports & Exports (`/reports`):** Add report generation (JSON/CSV/summary snapshots across selectable date ranges and applications) and wire the `/reports` page.
+3. **Admin Console & Profile (`/admin`, `/profile`):** Wire `/admin` to `GET /api/v1/auth/users` plus role/status management, and wire `/profile` to `PATCH /api/v1/auth/profile` for name and password updates.
+4. **Route Protection & Cleanup:** Add `protect` middleware to `GET /api/v1/logs`, `GET /api/v1/logs/:id`, and legacy `GET /api/v1/logs/metrics` (or retire legacy `/logs/metrics`), remove unused `frontend/src/config.ts` and `frontend/src/components/Navbar.tsx`, and consider `React.lazy` code splitting for Recharts chunks.
