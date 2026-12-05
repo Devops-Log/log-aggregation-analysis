@@ -89,7 +89,8 @@ export const getMetrics = async (req: Request, res: Response): Promise<void> => 
     const logs24h = await Log.find({ timestamp: { $gte: twentyFourHoursAgo } });
     const totalLogs = logs24h.length;
 
-    const severityCounts = {
+    const severityCounts: Record<LogLevel, number> = {
+      DEBUG: 0,
       INFO: 0,
       WARN: 0,
       ERROR: 0,
@@ -117,7 +118,7 @@ export const getMetrics = async (req: Request, res: Response): Promise<void> => 
     const services = await Log.distinct('service');
 
     // Build hourly volume timeseries for last 24 hours
-    const hourlyMap: Record<string, { time: string; timestamp: number; INFO: number; WARN: number; ERROR: number; CRITICAL: number; total: number }> = {};
+    const hourlyMap: Record<string, { time: string; timestamp: number; DEBUG: number; INFO: number; WARN: number; ERROR: number; CRITICAL: number; total: number }> = {};
     const now = new Date();
 
     // Initialize 24 slots (one per hour)
@@ -129,6 +130,7 @@ export const getMetrics = async (req: Request, res: Response): Promise<void> => 
       hourlyMap[key] = {
         time: hourStr,
         timestamp: d.getTime(),
+        DEBUG: 0,
         INFO: 0,
         WARN: 0,
         ERROR: 0,
