@@ -33,7 +33,7 @@ const ModulePlaceholder: React.FC<ModulePlaceholderProps> = ({
           {title}
         </h1>
         <span className="rounded-md border border-blue-500/20 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-600 dark:text-blue-400">
-          {phase} Milestone
+          {phase}
         </span>
       </div>
 
@@ -69,7 +69,7 @@ export function App() {
                     element={
                       <ModulePlaceholder
                         title="Log Explorer"
-                        phase="Day 2"
+                        phase="Upcoming Module"
                         description="Advanced full-text search, time-range filtering, live log tailing, and structured metadata export will be activated here."
                       />
                     }
@@ -79,7 +79,7 @@ export function App() {
                     element={
                       <ModulePlaceholder
                         title="Applications & Services"
-                        phase="Day 3"
+                        phase="Upcoming Module"
                         description="Service health overview, throughput telemetry, and error budget tracking across microservices."
                       />
                     }
@@ -89,7 +89,7 @@ export function App() {
                     element={
                       <ModulePlaceholder
                         title="Alert Rules & Incidents"
-                        phase="Day 3"
+                        phase="Upcoming Module"
                         description="Configure threshold and pattern-based alert rules, review triggered incidents, and manage acknowledgments."
                       />
                     }
@@ -99,7 +99,7 @@ export function App() {
                     element={
                       <ModulePlaceholder
                         title="Analytics & Reports"
-                        phase="Day 4"
+                        phase="Upcoming Module"
                         description="Generate scheduled observability reports, incident summaries, and compliance exports."
                       />
                     }
@@ -109,7 +109,7 @@ export function App() {
                     element={
                       <ModulePlaceholder
                         title="Profile & Security"
-                        phase="Day 4"
+                        phase="Upcoming Module"
                         description="Manage your profile display name, rotate account credentials, and inspect session permissions."
                       />
                     }
@@ -121,7 +121,7 @@ export function App() {
                       element={
                         <ModulePlaceholder
                           title="Admin Console"
-                          phase="Day 4"
+                          phase="Upcoming Module"
                           description="Manage workspace users, assign RBAC roles, and configure log retention and ingestion keys."
                         />
                       }
