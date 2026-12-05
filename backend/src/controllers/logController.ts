@@ -1,6 +1,15 @@
-import { Request, Response } from 'express';
+import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { Log, LogLevel } from '../models/Log';
+import {
+  ingestBatchLogs as ingestBatchLogsService,
+  ingestSingleLog as ingestSingleLogService,
+} from '../services/logService';
+import { AppError } from '../utils/AppError';
+import {
+  BatchIngestLogInput,
+  IngestLogInput,
+} from '../validators/logValidator';
 
 const createLogSchema = z.object({
   service: z.string().min(1, 'Service name is required'),
@@ -9,6 +18,55 @@ const createLogSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
   timestamp: z.string().or(z.date()).optional(),
 });
+
+export const ingestLog = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.application) {
+      next(new AppError('Application authentication required', 401));
+      return;
+    }
+
+    const log = await ingestSingleLogService(
+      req.application,
+      req.body as IngestLogInput
+    );
+
+    res.status(201).json({
+      success: true,
+      log,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const ingestBatchLogs = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.application) {
+      next(new AppError('Application authentication required', 401));
+      return;
+    }
+
+    const { logs } = req.body as BatchIngestLogInput;
+    const result = await ingestBatchLogsService(req.application, logs);
+
+    res.status(201).json({
+      success: true,
+      insertedCount: result.insertedCount,
+      logs: result.logs,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 export const createLog = async (req: Request, res: Response): Promise<void> => {
   try {
