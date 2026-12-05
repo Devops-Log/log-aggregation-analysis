@@ -1,27 +1,23 @@
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
+import { env } from './config/env';
 import { connectDB } from './config/db';
 import authRoutes from './routes/authRoutes';
 import logRoutes from './routes/logRoutes';
 
-dotenv.config();
-
-const app = express();
-const PORT = process.env.PORT || 5000;
-const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
+export const app = express();
 
 // Middleware
 app.use(
   cors({
-    origin: CORS_ORIGIN,
+    origin: env.CORS_ORIGIN,
     credentials: true,
   })
 );
 app.use(express.json());
 
 // Health check endpoint
-app.get('/health', (req, res) => {
+app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'CentralLog API Server',
@@ -33,9 +29,13 @@ app.get('/health', (req, res) => {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/logs', logRoutes);
 
-// Connect DB & Start Server
-connectDB().then(() => {
-  app.listen(PORT, () => {
-    console.log(`[CentralLog Server] Running on http://localhost:${PORT}`);
+// Connect DB & Start Server outside test runner
+if (env.NODE_ENV !== 'test') {
+  connectDB().then(() => {
+    app.listen(env.PORT, () => {
+      console.log(`[CentralLog Server] Running on http://localhost:${env.PORT}`);
+    });
   });
-});
+}
+
+export default app;
