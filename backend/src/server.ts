@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { env } from './config/env';
 import { connectDB } from './config/db';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import authRoutes from './routes/authRoutes';
 import logRoutes from './routes/logRoutes';
 
@@ -28,6 +29,10 @@ app.get('/health', (_req, res) => {
 // API Routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/logs', logRoutes);
+
+// 404 & Centralized Error Handling
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 // Connect DB & Start Server outside test runner
 if (env.NODE_ENV !== 'test') {
