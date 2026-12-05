@@ -1,815 +1,356 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { API_BASE_URL } from '../config';
-import { useTheme } from '../context/ThemeContext';
 import {
-  AlertOctagon,
   AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  Database,
+  Pause,
+  Play,
+  Radio,
   RefreshCw,
-  Search,
-  Server,
-  Sparkles,
-  Terminal,
 } from 'lucide-react';
+import { analyticsApi } from '../api/analytics';
+import { applicationsApi } from '../api/applications';
+import { AppComparisonChart } from '../components/dashboard/AppComparisonChart';
+import { AppHealthGrid } from '../components/dashboard/AppHealthGrid';
+import { KpiCards } from '../components/dashboard/KpiCards';
+import { LogVolumeChart } from '../components/dashboard/LogVolumeChart';
+import { RecentActivityTable } from '../components/dashboard/RecentActivityTable';
+import { SeverityChart } from '../components/dashboard/SeverityChart';
+import { ErrorState } from '../components/ui/ErrorState';
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  useLogStream,
+  type StreamConnectionStatus,
+} from '../hooks/useLogStream';
+import type {
+  AnalyticsRange,
+  AnalyticsSummaryResponse,
+  AnalyticsTimeseriesResponse,
+  ApplicationHealthStat,
+} from '../types/analytics';
+import type { Application, LogItem } from '../types/log';
 
-interface LogItem {
-  _id: string;
-  service: string;
-  level: 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';
-  message: string;
-  metadata?: Record<string, unknown>;
-  timestamp: string;
-}
+const RANGE_OPTIONS: AnalyticsRange[] = ['1h', '24h', '7d', '30d'];
 
-interface MetricsData {
-  totalLogs: number;
-  errorRate: number;
-  criticalEvents: number;
-  activeServicesCount: number;
-  services: string[];
-  severityCounts: {
-    INFO: number;
-    WARN: number;
-    ERROR: number;
-    CRITICAL: number;
-  };
-  timeseries: Array<{
-    time: string;
-    INFO: number;
-    WARN: number;
-    ERROR: number;
-    CRITICAL: number;
-    total: number;
-  }>;
-}
-
-interface PaginationData {
-  page: number;
-  totalPages: number;
-  total: number;
-  limit: number;
-}
+const STREAM_STATUS_BADGE: Record<
+  StreamConnectionStatus,
+  { label: string; dotClass: string; badgeClass: string }
+> = {
+  connected: {
+    label: 'Live Connected',
+    dotClass: 'bg-emerald-500 animate-pulse',
+    badgeClass:
+      'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  },
+  reconnecting: {
+    label: 'Reconnecting...',
+    dotClass: 'bg-amber-500 animate-ping',
+    badgeClass:
+      'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  },
+  paused: {
+    label: 'Stream Paused',
+    dotClass: 'bg-slate-400',
+    badgeClass:
+      'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  },
+  disconnected: {
+    label: 'Disconnected',
+    dotClass: 'bg-red-500',
+    badgeClass:
+      'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
+  },
+};
 
 export const DashboardPage: React.FC = () => {
-  const { theme } = useTheme();
+  const [range, setRange] = useState<AnalyticsRange>('24h');
+  const [selectedAppId, setSelectedAppId] = useState<string>('ALL');
+  const [registeredApps, setRegisteredApps] = useState<Application[]>([]);
 
-  const [metrics, setMetrics] = useState<MetricsData | null>(null);
-  const [logs, setLogs] = useState<LogItem[]>([]);
-  const [pagination, setPagination] = useState<PaginationData>({
-    page: 1,
-    totalPages: 1,
-    total: 0,
-    limit: 15,
-  });
+  const [summary, setSummary] = useState<AnalyticsSummaryResponse | null>(null);
+  const [timeseries, setTimeseries] =
+    useState<AnalyticsTimeseriesResponse | null>(null);
+  const [appStats, setAppStats] = useState<ApplicationHealthStat[]>([]);
+  const [recentLogs, setRecentLogs] = useState<LogItem[]>([]);
 
-  const [loadingMetrics, setLoadingMetrics] = useState(false);
-  const [loadingLogs, setLoadingLogs] = useState(false);
-  const [seeding, setSeeding] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedService, setSelectedService] = useState('ALL');
-  const [selectedLevel, setSelectedLevel] = useState('ALL');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [expandedLogId, setExpandedLogId] = useState<string | null>(
-    null,
-  );
-
-  const fetchMetrics = useCallback(async () => {
-    setLoadingMetrics(true);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/logs/metrics`);
-
-      if (!response.ok) {
-        throw new Error('Unable to retrieve dashboard metrics.');
-      }
-
-      const data: MetricsData = await response.json();
-      setMetrics(data);
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to retrieve dashboard metrics.',
-      );
-    } finally {
-      setLoadingMetrics(false);
-    }
+  useEffect(() => {
+    let active = true;
+    applicationsApi
+      .list()
+      .then((res) => {
+        if (active) {
+          setRegisteredApps(res.applications);
+        }
+      })
+      .catch(() => {
+        // Non-blocking: application selector defaults to All Applications
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const fetchLogs = useCallback(async () => {
-    setLoadingLogs(true);
+  const fetchAnalytics = useCallback(async () => {
+    setLoading(true);
+    setError(null);
 
     try {
-      const queryParameters = new URLSearchParams({
-        page: currentPage.toString(),
-        limit: '15',
-        search: searchTerm,
-        service: selectedService,
-        level: selectedLevel,
-      });
+      const params = {
+        range,
+        applicationId: selectedAppId !== 'ALL' ? selectedAppId : undefined,
+      };
 
-      const response = await fetch(
-        `${API_BASE_URL}/logs?${queryParameters.toString()}`,
-      );
+      const [summaryRes, tsRes, appsRes, recentRes] = await Promise.all([
+        analyticsApi.getSummary(params),
+        analyticsApi.getTimeseries(params),
+        analyticsApi.getApplications(params),
+        analyticsApi.getRecentActivity({ ...params, limit: 15 }),
+      ]);
 
-      if (!response.ok) {
-        throw new Error('Unable to retrieve log records.');
-      }
-
-      const data: {
-        logs: LogItem[];
-        pagination: PaginationData;
-      } = await response.json();
-
-      setLogs(data.logs);
-      setPagination(data.pagination);
+      setSummary(summaryRes);
+      setTimeseries(tsRes);
+      setAppStats(appsRes.applications);
+      setRecentLogs(recentRes.logs);
     } catch (err: unknown) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to retrieve log records.',
+          : 'Unable to load observability analytics.'
       );
     } finally {
-      setLoadingLogs(false);
+      setLoading(false);
     }
-  }, [
-    currentPage,
-    searchTerm,
-    selectedService,
-    selectedLevel,
-  ]);
+  }, [range, selectedAppId]);
 
   useEffect(() => {
-    void fetchMetrics();
-  }, [fetchMetrics]);
+    void fetchAnalytics();
+  }, [fetchAnalytics]);
 
-  useEffect(() => {
-    void fetchLogs();
-  }, [fetchLogs]);
-
-  const handleRefresh = async () => {
-    setError(null);
-    await Promise.all([fetchMetrics(), fetchLogs()]);
-  };
-
-  const handleSeedLogs = async () => {
-    setError(null);
-    setSeeding(true);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/logs/seed`, {
-        method: 'POST',
-      });
-
-      if (!response.ok) {
-        throw new Error('Unable to generate demonstration logs.');
-      }
-
-      setCurrentPage(1);
-      await Promise.all([fetchMetrics(), fetchLogs()]);
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to generate demonstration logs.',
+  const handleIncomingLog = useCallback((incoming: LogItem) => {
+    setSummary((prev) => {
+      if (!prev) return prev;
+      const nextTotal = prev.totalLogs + 1;
+      const nextDebug = prev.debugCount + (incoming.level === 'DEBUG' ? 1 : 0);
+      const nextInfo = prev.infoCount + (incoming.level === 'INFO' ? 1 : 0);
+      const nextWarn = prev.warnCount + (incoming.level === 'WARN' ? 1 : 0);
+      const nextError = prev.errorCount + (incoming.level === 'ERROR' ? 1 : 0);
+      const nextCritical =
+        prev.criticalCount + (incoming.level === 'CRITICAL' ? 1 : 0);
+      const nextErrorRate = Number(
+        (((nextError + nextCritical) / nextTotal) * 100).toFixed(2)
       );
-    } finally {
-      setSeeding(false);
-    }
+
+      return {
+        ...prev,
+        totalLogs: nextTotal,
+        debugCount: nextDebug,
+        infoCount: nextInfo,
+        warnCount: nextWarn,
+        errorCount: nextError,
+        criticalCount: nextCritical,
+        errorRate: nextErrorRate,
+        severityBreakdown: [
+          { level: 'DEBUG', count: nextDebug },
+          { level: 'INFO', count: nextInfo },
+          { level: 'WARN', count: nextWarn },
+          { level: 'ERROR', count: nextError },
+          { level: 'CRITICAL', count: nextCritical },
+        ],
+      };
+    });
+  }, []);
+
+  const {
+    status: streamStatus,
+    liveLogs,
+    isPaused,
+    togglePause,
+    clearLiveLogs,
+  } = useLogStream({
+    applicationId: selectedAppId,
+    enabled: true,
+    onLogReceived: handleIncomingLog,
+  });
+
+  const handleManualRefresh = () => {
+    clearLiveLogs();
+    void fetchAnalytics();
   };
 
-  const severityData = metrics
-    ? [
-        {
-          name: 'INFO',
-          count: metrics.severityCounts.INFO,
-          color: '#10b981',
-        },
-        {
-          name: 'WARN',
-          count: metrics.severityCounts.WARN,
-          color: '#f59e0b',
-        },
-        {
-          name: 'ERROR',
-          count: metrics.severityCounts.ERROR,
-          color: '#ef4444',
-        },
-        {
-          name: 'CRITICAL',
-          count: metrics.severityCounts.CRITICAL,
-          color: '#a855f7',
-        },
-      ]
-    : [];
-
-  const gridColor = theme === 'dark' ? '#1e293b' : '#e2e8f0';
-  const axisColor = theme === 'dark' ? '#64748b' : '#94a3b8';
-
-  const tooltipStyle =
-    theme === 'dark'
-      ? {
-          backgroundColor: '#0d1322',
-          borderColor: '#334155',
-          borderRadius: '12px',
-          color: '#f8fafc',
-          fontSize: '12px',
-        }
-      : {
-          backgroundColor: '#ffffff',
-          borderColor: '#cbd5e1',
-          borderRadius: '12px',
-          color: '#0f172a',
-          fontSize: '12px',
-        };
-
-  const getLevelClasses = (level: LogItem['level']) => {
-    switch (level) {
-      case 'INFO':
-        return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400';
-
-      case 'WARN':
-        return 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400';
-
-      case 'ERROR':
-        return 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400';
-
-      case 'CRITICAL':
-        return 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300';
-
-      default:
-        return '';
-    }
-  };
-
-  const metricCards = [
-    {
-      title: 'Total Logs (24h)',
-      value: metrics?.totalLogs.toLocaleString() ?? '—',
-      subtitle: 'Recorded events',
-      icon: Database,
-      color: 'text-blue-600 dark:text-blue-400',
-      iconBackground: 'bg-blue-500/10 border-blue-500/20',
-    },
-    {
-      title: 'Error Rate',
-      value:
-        metrics !== null ? `${metrics.errorRate}%` : '—',
-      subtitle: 'ERROR + CRITICAL',
-      icon: AlertTriangle,
-      color: 'text-amber-600 dark:text-amber-400',
-      iconBackground: 'bg-amber-500/10 border-amber-500/20',
-    },
-    {
-      title: 'Active Services',
-      value: metrics?.activeServicesCount ?? '—',
-      subtitle: 'Microservices online',
-      icon: Server,
-      color: 'text-emerald-600 dark:text-emerald-400',
-      iconBackground: 'bg-emerald-500/10 border-emerald-500/20',
-    },
-    {
-      title: 'Critical Alerts',
-      value: metrics?.criticalEvents ?? '—',
-      subtitle: 'P1 action required',
-      icon: AlertOctagon,
-      color: 'text-purple-600 dark:text-purple-400',
-      iconBackground: 'bg-purple-500/10 border-purple-500/20',
-    },
-  ];
+  const streamBadge = STREAM_STATUS_BADGE[streamStatus];
 
   return (
-    <div className="min-h-screen space-y-6 bg-slate-50 p-4 text-slate-900 transition-colors duration-200 dark:bg-[#090d16] dark:text-slate-100 lg:p-8">
-      <header className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+    <div className="space-y-6 p-4 lg:p-8">
+      {/* Top Toolbar */}
+      <header className="flex flex-col justify-between gap-4 xl:flex-row xl:items-center">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               Observability Dashboard
             </h1>
 
-            <span className="rounded-md border border-blue-500/20 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs font-normal text-blue-600 dark:text-blue-400">
-              Live Stream
+            <span
+              data-testid="live-stream-badge"
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold ${streamBadge.badgeClass}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${streamBadge.dotClass}`} />
+              <Radio className="h-3.5 w-3.5" />
+              <span>{streamBadge.label}</span>
             </span>
           </div>
 
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Real-time log aggregation, metrics analytics and diagnostics
+            Real-time MongoDB aggregations, service health indicators, and live SSE telemetry
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Date-Range Selector */}
+          <div
+            role="group"
+            aria-label="Time range"
+            className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-[#111726]"
+          >
+            {RANGE_OPTIONS.map((option) => {
+              const active = range === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setRange(option)}
+                  className={`rounded-lg px-2.5 py-1.5 font-mono text-xs font-semibold transition ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {option}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Application Filter */}
+          <select
+            aria-label="Filter dashboard by application"
+            value={selectedAppId}
+            onChange={(event) => {
+              clearLiveLogs();
+              setSelectedAppId(event.target.value);
+            }}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 shadow-sm outline-none focus:border-blue-500 dark:border-slate-800 dark:bg-[#111726] dark:text-slate-200"
+          >
+            <option value="ALL">All Applications</option>
+            {registeredApps.map((app) => (
+              <option key={app.id} value={app.id}>
+                {app.name} ({app.environment})
+              </option>
+            ))}
+          </select>
+
+          {/* Pause / Resume Live Stream */}
           <button
             type="button"
-            onClick={() => void handleRefresh()}
-            disabled={loadingMetrics || loadingLogs}
-            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-slate-300 disabled:opacity-50 dark:border-slate-800 dark:bg-[#111726] dark:text-slate-300"
+            onClick={togglePause}
+            aria-label={isPaused ? 'Resume live stream' : 'Pause live stream'}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111726] dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <RefreshCw
-              className={`h-4 w-4 ${
-                loadingMetrics || loadingLogs
-                  ? 'animate-spin text-blue-500'
-                  : ''
-              }`}
-            />
-
-            <span className="hidden sm:inline">Refresh Data</span>
+            {isPaused ? (
+              <>
+                <Play className="h-3.5 w-3.5 text-emerald-500" />
+                <span>Resume Stream</span>
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5 text-amber-500" />
+                <span>Pause Stream</span>
+              </>
+            )}
           </button>
 
+          {/* Manual Refresh */}
           <button
             type="button"
-            onClick={() => void handleSeedLogs()}
-            disabled={seeding}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 px-4 py-2.5 text-xs font-semibold text-white shadow-lg shadow-blue-600/25 transition hover:from-blue-500 hover:to-violet-500 disabled:opacity-50"
+            onClick={handleManualRefresh}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-500 disabled:opacity-50"
           >
-            <Sparkles
-              className={`h-4 w-4 ${
-                seeding ? 'animate-spin' : ''
-              }`}
-            />
-
-            <span>
-              {seeding ? 'Seeding Telemetry...' : 'Seed Demo Logs'}
-            </span>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
           </button>
         </div>
       </header>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300"
-        >
-          {error}
-        </div>
-      )}
+      {/* Error State Banner */}
+      {error && !summary ? (
+        <ErrorState
+          title="Unable to load dashboard analytics"
+          message={error}
+          onRetry={handleManualRefresh}
+        />
+      ) : (
+        <>
+          {error && (
+            <ErrorState
+              title="Partial refresh warning"
+              message={error}
+              onRetry={handleManualRefresh}
+            />
+          )}
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {metricCards.map((card) => {
-          const Icon = card.icon;
-
-          return (
-            <article
-              key={card.title}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300 dark:border-slate-800 dark:bg-[#111726]"
+          {/* Error Frequency Spike Alert */}
+          {summary?.spikeSummary.isSpike && (
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-200"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  {card.title}
-                </span>
-
-                <div
-                  className={`flex h-10 w-10 items-center justify-center rounded-xl border ${card.iconBackground} ${card.color}`}
-                >
-                  <Icon className="h-5 w-5" />
-                </div>
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+              <div>
+                <p className="font-semibold">Error Frequency Spike Detected</p>
+                <p className="mt-0.5 font-mono">{summary.spikeSummary.summary}</p>
               </div>
+            </div>
+          )}
 
-              <div className="mt-4 flex items-end justify-between gap-3">
-                <span
-                  className={`font-mono text-3xl font-extrabold tracking-tight ${card.color}`}
-                >
-                  {card.value}
-                </span>
+          {/* Overview KPI Cards */}
+          <KpiCards summary={summary} loading={loading} />
 
-                <span className="text-right font-mono text-xs text-slate-500 dark:text-slate-400">
-                  {card.subtitle}
-                </span>
-              </div>
-            </article>
-          );
-        })}
-      </section>
-
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <article className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#111726] lg:col-span-2">
-          <div>
-            <h2 className="font-semibold text-slate-900 dark:text-white">
-              Log Volume Over Time
-            </h2>
-
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Hourly throughput across all connected services
-            </p>
-          </div>
-
-          <div className="h-64">
-            {metrics && metrics.timeseries.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
-                  data={metrics.timeseries}
-                  margin={{
-                    top: 10,
-                    right: 10,
-                    left: -20,
-                    bottom: 0,
-                  }}
-                >
-                  <defs>
-                    <linearGradient
-                      id="totalGradient"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop
-                        offset="5%"
-                        stopColor="#3b82f6"
-                        stopOpacity={0.4}
-                      />
-                      <stop
-                        offset="95%"
-                        stopColor="#3b82f6"
-                        stopOpacity={0}
-                      />
-                    </linearGradient>
-
-                    <linearGradient
-                      id="errorGradient"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop
-                        offset="5%"
-                        stopColor="#ef4444"
-                        stopOpacity={0.4}
-                      />
-                      <stop
-                        offset="95%"
-                        stopColor="#ef4444"
-                        stopOpacity={0}
-                      />
-                    </linearGradient>
-                  </defs>
-
-                  <CartesianGrid
-                    stroke={gridColor}
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-
-                  <XAxis
-                    dataKey="time"
-                    stroke={axisColor}
-                    tick={{
-                      fill: axisColor,
-                      fontSize: 11,
-                    }}
-                    axisLine={false}
-                  />
-
-                  <YAxis
-                    stroke={axisColor}
-                    tick={{
-                      fill: axisColor,
-                      fontSize: 11,
-                    }}
-                    axisLine={false}
-                  />
-
-                  <Tooltip contentStyle={tooltipStyle} />
-
-                  <Area
-                    type="monotone"
-                    dataKey="total"
-                    name="Total logs"
-                    stroke="#3b82f6"
-                    strokeWidth={2}
-                    fill="url(#totalGradient)"
-                  />
-
-                  <Area
-                    type="monotone"
-                    dataKey="ERROR"
-                    name="Errors"
-                    stroke="#ef4444"
-                    strokeWidth={2}
-                    fill="url(#errorGradient)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center font-mono text-xs text-slate-500">
-                No telemetry data available.
-              </div>
-            )}
-          </div>
-        </article>
-
-        <article className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#111726]">
-          <div>
-            <h2 className="font-semibold text-slate-900 dark:text-white">
-              Severity Breakdown
-            </h2>
-
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Distribution by severity category
-            </p>
-          </div>
-
-          <div className="h-64">
-            {metrics ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={severityData}
-                  margin={{
-                    top: 10,
-                    right: 10,
-                    left: -20,
-                    bottom: 0,
-                  }}
-                >
-                  <CartesianGrid
-                    stroke={gridColor}
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-
-                  <XAxis
-                    dataKey="name"
-                    stroke={axisColor}
-                    tick={{
-                      fill: axisColor,
-                      fontSize: 11,
-                    }}
-                    axisLine={false}
-                  />
-
-                  <YAxis
-                    stroke={axisColor}
-                    tick={{
-                      fill: axisColor,
-                      fontSize: 11,
-                    }}
-                    axisLine={false}
-                  />
-
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    cursor={{
-                      fill:
-                        theme === 'dark'
-                          ? '#1e293b'
-                          : '#f1f5f9',
-                    }}
-                  />
-
-                  <Bar dataKey="count" radius={[6, 6, 0, 0]}>
-                    {severityData.map((entry) => (
-                      <Cell
-                        key={entry.name}
-                        fill={entry.color}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex h-full items-center justify-center font-mono text-xs text-slate-500">
-                No severity data available.
-              </div>
-            )}
-          </div>
-        </article>
-      </section>
-
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#111726]">
-        <div className="space-y-4 border-b border-slate-200 p-4 dark:border-slate-800 lg:p-6">
-          <div className="flex items-center gap-2">
-            <Terminal className="h-5 w-5 text-blue-500" />
-
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Log Stream Explorer
-            </h2>
-
-            <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-              {pagination.total} entries
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(event) => {
-                  setSearchTerm(event.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder="Search logs..."
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-4 font-mono text-xs text-slate-900 outline-none transition focus:border-blue-500 dark:border-slate-700 dark:bg-[#090d16] dark:text-slate-200"
+          {/* Time-Series + Severity Donut */}
+          <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              <LogVolumeChart
+                series={timeseries?.series ?? []}
+                granularity={timeseries?.granularity}
+                loading={loading}
               />
             </div>
 
-            <div className="relative">
-              <select
-                value={selectedService}
-                onChange={(event) => {
-                  setSelectedService(event.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full appearance-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-[#090d16] dark:text-slate-200"
-              >
-                <option value="ALL">All Services</option>
+            <SeverityChart
+              breakdown={summary?.severityBreakdown ?? []}
+              loading={loading}
+            />
+          </section>
 
-                {metrics?.services.map((service) => (
-                  <option key={service} value={service}>
-                    {service}
-                  </option>
-                ))}
-              </select>
-
-              <ChevronDown className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
+          {/* App Comparison + App Health Grid */}
+          <section className="grid grid-cols-1 gap-6 xl:grid-cols-5">
+            <div className="xl:col-span-2">
+              <AppComparisonChart applications={appStats} loading={loading} />
             </div>
 
-            <div className="relative">
-              <select
-                value={selectedLevel}
-                onChange={(event) => {
-                  setSelectedLevel(event.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full appearance-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-[#090d16] dark:text-slate-200"
-              >
-                <option value="ALL">All Severities</option>
-                <option value="INFO">INFO</option>
-                <option value="WARN">WARN</option>
-                <option value="ERROR">ERROR</option>
-                <option value="CRITICAL">CRITICAL</option>
-              </select>
-
-              <ChevronDown className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
+            <div className="xl:col-span-3">
+              <AppHealthGrid applications={appStats} loading={loading} />
             </div>
-          </div>
-        </div>
+          </section>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left font-mono text-xs text-slate-700 dark:text-slate-300">
-            <thead className="border-b border-slate-200 bg-slate-100 text-[10px] uppercase tracking-wider text-slate-600 dark:border-slate-800 dark:bg-[#0d1322] dark:text-slate-400">
-              <tr>
-                <th className="w-44 px-4 py-3">Timestamp</th>
-                <th className="w-28 px-4 py-3">Severity</th>
-                <th className="w-36 px-4 py-3">Service</th>
-                <th className="px-4 py-3">Message</th>
-                <th className="w-12 px-4 py-3 text-center">
-                  Data
-                </th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
-              {loadingLogs ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-4 py-12 text-center text-slate-500"
-                  >
-                    Loading log stream...
-                  </td>
-                </tr>
-              ) : logs.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-4 py-12 text-center text-slate-500"
-                  >
-                    No records matched your filters.
-                  </td>
-                </tr>
-              ) : (
-                logs.map((log) => {
-                  const expanded = expandedLogId === log._id;
-
-                  return (
-                    <React.Fragment key={log._id}>
-                      <tr
-                        onClick={() =>
-                          setExpandedLogId(
-                            expanded ? null : log._id,
-                          )
-                        }
-                        className="cursor-pointer transition hover:bg-slate-100/70 dark:hover:bg-slate-800/40"
-                      >
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-500 dark:text-slate-400">
-                          {new Date(log.timestamp).toLocaleString()}
-                        </td>
-
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <span
-                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getLevelClasses(
-                              log.level,
-                            )}`}
-                          >
-                            {log.level}
-                          </span>
-                        </td>
-
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-300">
-                            {log.service}
-                          </span>
-                        </td>
-
-                        <td className="max-w-md truncate px-4 py-3 text-slate-900 dark:text-slate-200">
-                          {log.message}
-                        </td>
-
-                        <td className="px-4 py-3 text-center">
-                          {expanded ? (
-                            <ChevronUp className="inline h-4 w-4 text-blue-500" />
-                          ) : (
-                            <ChevronDown className="inline h-4 w-4 text-slate-400" />
-                          )}
-                        </td>
-                      </tr>
-
-                      {expanded && (
-                        <tr className="bg-slate-50 dark:bg-[#090d16]/90">
-                          <td colSpan={5} className="p-4">
-                            <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 p-4 text-xs leading-relaxed text-emerald-400">
-                              {JSON.stringify(
-                                log.metadata ?? {},
-                                null,
-                                2,
-                              )}
-                            </pre>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <footer className="flex items-center justify-between border-t border-slate-200 p-4 font-mono text-xs text-slate-500 dark:border-slate-800">
-          <span>
-            Page{' '}
-            <strong className="text-slate-900 dark:text-white">
-              {pagination.page}
-            </strong>{' '}
-            of{' '}
-            <strong className="text-slate-900 dark:text-white">
-              {pagination.totalPages || 1}
-            </strong>
-          </span>
-
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setCurrentPage((page) =>
-                  Math.max(1, page - 1),
-                )
-              }
-              disabled={currentPage <= 1}
-              className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              Previous
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setCurrentPage((page) =>
-                  Math.min(
-                    pagination.totalPages || 1,
-                    page + 1,
-                  ),
-                )
-              }
-              disabled={
-                currentPage >= (pagination.totalPages || 1)
-              }
-              className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              Next
-            </button>
-          </div>
-        </footer>
-      </section>
+          {/* Live-Updating Recent Activity */}
+          <RecentActivityTable
+            recentLogs={recentLogs}
+            liveLogs={liveLogs}
+            loading={loading}
+          />
+        </>
+      )}
     </div>
   );
 };

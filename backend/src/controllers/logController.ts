@@ -10,6 +10,7 @@ import {
   ingestSingleLog as ingestSingleLogService,
   queryLogs,
 } from '../services/logService';
+import { sseService } from '../services/sseService';
 import { AppError } from '../utils/AppError';
 import {
   BatchIngestLogInput,
@@ -91,6 +92,8 @@ export const createLog = async (req: Request, res: Response): Promise<void> => {
       metadata: metadata || {},
       timestamp: timestamp ? new Date(timestamp) : new Date(),
     });
+
+    sseService.broadcastLog(newLog);
 
     res.status(201).json(newLog);
   } catch (error: any) {
@@ -397,7 +400,8 @@ export const seedLogs = async (
       });
     }
 
-    await Log.insertMany(mockLogs);
+    const inserted = await Log.insertMany(mockLogs);
+    sseService.broadcastLogs(inserted as unknown[]);
 
     res.status(201).json({
       success: true,
@@ -410,4 +414,24 @@ export const seedLogs = async (
   } catch (error) {
     next(error);
   }
+};
+
+export const streamLogs = (req: Request, res: Response): void => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const clientId = sseService.addClient(res, {
+    applicationId: req.query.applicationId as string | undefined,
+    level: req.query.level as string | undefined,
+  });
+
+  const cleanup = () => {
+    sseService.removeClient(clientId);
+  };
+
+  req.on('close', cleanup);
+  res.on('close', cleanup);
 };

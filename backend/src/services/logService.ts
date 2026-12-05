@@ -1,6 +1,7 @@
 import mongoose, { SortOrder } from 'mongoose';
 import { AuthenticatedApplication } from '../middleware/apiKeyAuth';
 import { ILog, Log, LogLevel } from '../models/Log';
+import { sseService } from './sseService';
 import { AppError } from '../utils/AppError';
 import { IngestLogInput, LOG_LEVELS } from '../validators/logValidator';
 
@@ -59,7 +60,9 @@ export async function ingestSingleLog(
   input: IngestLogInput
 ): Promise<ILog> {
   const payload = buildLogPayload(application, input);
-  return Log.create(payload);
+  const created = await Log.create(payload);
+  sseService.broadcastLog(created);
+  return created;
 }
 
 export async function ingestBatchLogs(
@@ -68,6 +71,7 @@ export async function ingestBatchLogs(
 ): Promise<{ insertedCount: number; logs: ILog[] }> {
   const docs = inputs.map((item) => buildLogPayload(application, item));
   const inserted = (await Log.insertMany(docs)) as unknown as ILog[];
+  sseService.broadcastLogs(inserted as unknown[]);
   return {
     insertedCount: inserted.length,
     logs: inserted,
