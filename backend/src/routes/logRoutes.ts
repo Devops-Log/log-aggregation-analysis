@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   createLog,
+  getLogById,
   getLogs,
   getMetrics,
   ingestBatchLogs,
@@ -27,6 +28,7 @@ router.post(
 
 router.post('/seed', seedLogs);
 router.get('/metrics', getMetrics);
+router.get('/:id', getLogById);
 router.post('/', protect, createLog);
 router.get('/', getLogs);
 

@@ -2,8 +2,10 @@ import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { Log, LogLevel } from '../models/Log';
 import {
+  findLogById,
   ingestBatchLogs as ingestBatchLogsService,
   ingestSingleLog as ingestSingleLogService,
+  queryLogs,
 } from '../services/logService';
 import { AppError } from '../utils/AppError';
 import {
@@ -93,49 +95,49 @@ export const createLog = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
-export const getLogs = async (req: Request, res: Response): Promise<void> => {
+export const getLogs = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
   try {
-    const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
-    const search = (req.query.search as string) || '';
-    const service = (req.query.service as string) || '';
-    const level = (req.query.level as string) || '';
-
-    const filter: any = {};
-
-    if (service && service !== 'ALL') {
-      filter.service = service;
-    }
-
-    if (level && level !== 'ALL') {
-      filter.level = level;
-    }
-
-    if (search.trim()) {
-      filter.$or = [
-        { message: { $regex: search, $options: 'i' } },
-        { service: { $regex: search, $options: 'i' } },
-      ];
-    }
-
-    const total = await Log.countDocuments(filter);
-    const logs = await Log.find(filter)
-      .sort({ timestamp: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
+    const result = await queryLogs({
+      search: req.query.search as string | undefined,
+      applicationId: req.query.applicationId as string | undefined,
+      service: req.query.service as string | undefined,
+      level: req.query.level as string | undefined,
+      environment: req.query.environment as string | undefined,
+      from: req.query.from as string | undefined,
+      to: req.query.to as string | undefined,
+      sortBy: req.query.sortBy as string | undefined,
+      sortOrder: req.query.sortOrder as string | undefined,
+      page: req.query.page ? Number(req.query.page) : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+    });
 
     res.json({
-      logs,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
+      success: true,
+      logs: result.logs,
+      pagination: result.pagination,
     });
-  } catch (error: any) {
-    console.error('Error fetching logs:', error);
-    res.status(500).json({ error: 'Failed to retrieve logs' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getLogById = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const log = await findLogById(String(req.params.id));
+    res.json({
+      success: true,
+      log,
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
