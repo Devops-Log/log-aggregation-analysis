@@ -27,6 +27,7 @@ function serializeUser(user: IUser) {
     name: user.name,
     email: user.email,
     role: user.role,
+    avatarUrl: user.avatarUrl ?? null,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
@@ -135,7 +136,8 @@ export const updateProfile = async (
       return;
     }
 
-    const { name, currentPassword, newPassword } = req.body as UpdateProfileInput;
+    const { name, avatarUrl, currentPassword, newPassword } =
+      req.body as UpdateProfileInput;
 
     const user = await User.findById(req.user.id);
     if (!user) {
@@ -160,6 +162,10 @@ export const updateProfile = async (
 
     if (name) {
       user.name = name;
+    }
+
+    if (avatarUrl !== undefined) {
+      user.avatarUrl = avatarUrl;
     }
 
     await user.save();

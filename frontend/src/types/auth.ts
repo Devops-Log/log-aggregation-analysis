@@ -5,6 +5,7 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  avatarUrl?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -22,6 +23,7 @@ export interface RegisterPayload {
 
 export interface ProfileUpdatePayload {
   name?: string;
+  avatarUrl?: string | null;
   currentPassword?: string;
   newPassword?: string;
 }

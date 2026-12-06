@@ -8,6 +8,7 @@ interface StoredUser {
   email: string;
   password: string;
   role: 'admin' | 'viewer';
+  avatarUrl?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -22,6 +23,7 @@ const mockStore = vi.hoisted(() => {
       name: record.name,
       email: record.email,
       role: record.role,
+      avatarUrl: record.avatarUrl ?? null,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       comparePassword: async (candidate: string) =>
@@ -29,6 +31,9 @@ const mockStore = vi.hoisted(() => {
       save: async function save(this: Record<string, unknown>) {
         if (typeof this.name === 'string') {
           record.name = this.name;
+        }
+        if (this.avatarUrl === null || typeof this.avatarUrl === 'string') {
+          record.avatarUrl = this.avatarUrl;
         }
         if (
           typeof this.password === 'string' &&
@@ -302,6 +307,43 @@ describe('Auth & RBAC Integration API', () => {
         password: 'NewPassword123!',
       });
       expect(loginNew.status).toBe(200);
+    });
+
+    it('uploads, validates, persists, and removes user profile picture', async () => {
+      const registerRes = await request(app).post('/api/v1/auth/register').send({
+        name: 'Avatar User',
+        email: 'avatar@centrallog.local',
+        password: 'Password123!',
+      });
+      const token = registerRes.body.token as string;
+      const validPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+      const badRes = await request(app)
+        .patch('/api/v1/auth/profile')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ avatarUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' });
+      expect(badRes.status).toBe(400);
+
+      const uploadRes = await request(app)
+        .patch('/api/v1/auth/profile')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ avatarUrl: validPng });
+      expect(uploadRes.status).toBe(200);
+      expect(uploadRes.body.user.avatarUrl).toBe(validPng);
+
+      const meRes = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${token}`);
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.user.avatarUrl).toBe(validPng);
+
+      const removeRes = await request(app)
+        .patch('/api/v1/auth/profile')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ avatarUrl: null });
+      expect(removeRes.status).toBe(200);
+      expect(removeRes.body.user.avatarUrl).toBeNull();
     });
   });
 

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import {
   Activity,
   BellRing,
@@ -99,28 +99,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
             collapsed ? 'justify-center px-2' : 'justify-between px-4'
           }`}
         >
-          <div className="flex items-center gap-2.5 overflow-hidden">
+          <Link
+            to="/dashboard"
+            aria-label="CentralLog Home"
+            title="Go to Dashboard"
+            className="flex items-center gap-2.5 overflow-hidden rounded-xl transition hover:opacity-90"
+          >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 p-0.5 shadow-md shadow-blue-500/20">
-              <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-slate-950 dark:bg-[#090d16]">
-                <Activity className="h-4 w-4 text-blue-400" />
+              <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-white transition-colors dark:bg-[#090d16]">
+                <Activity className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               </div>
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate font-bold text-base tracking-tight text-slate-900 dark:text-white">
-                    CentralLog
-                  </span>
-                  <span className="rounded border border-blue-500/20 bg-blue-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-blue-600 dark:text-blue-400">
-                    v2.4
-                  </span>
-                </div>
+                <span className="block truncate font-bold text-base tracking-tight text-slate-900 dark:text-white">
+                  CentralLog
+                </span>
                 <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                   Telemetry Hub
                 </p>
               </div>
             )}
-          </div>
+          </Link>
 
           {!collapsed && (
             <button
@@ -178,10 +178,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <aside className="relative z-10 flex h-full w-72 flex-col border-r border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#0d1322]">
             <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
-              <div className="flex items-center gap-2.5">
+              <Link
+                to="/dashboard"
+                onClick={onCloseMobile}
+                aria-label="CentralLog Home"
+                className="flex items-center gap-2.5 rounded-xl transition hover:opacity-90"
+              >
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 p-0.5">
-                  <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-slate-950 dark:bg-[#090d16]">
-                    <Activity className="h-4 w-4 text-blue-400" />
+                  <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-white transition-colors dark:bg-[#090d16]">
+                    <Activity className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                   </div>
                 </div>
                 <div>
@@ -192,7 +197,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     DevOps Telemetry Hub
                   </p>
                 </div>
-              </div>
+              </Link>
 
               <button
                 type="button"
