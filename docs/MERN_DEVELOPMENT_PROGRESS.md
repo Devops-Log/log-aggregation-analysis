@@ -69,8 +69,41 @@
 
 ---
 
-## 3. Handover Notes for Final Testing, Security & Release Readiness Phase
-1. **Security & Route Hardening:** Add `protect` middleware to legacy read endpoints (`GET /api/v1/logs`, `GET /api/v1/logs/:id`, `GET /api/v1/logs/metrics`) and consider HTTP rate limiting (`express-rate-limit`) on `/api/v1/auth/login` and `/api/v1/logs/ingest`.
-2. **Additional Frontend & E2E Tests:** Add component tests for `ApplicationsPage`, `LogExplorerPage`, `AlertsPage`, `ReportsPage`, and `AdminPage`, plus a full Docker Compose smoke test.
-3. **Code Cleanup & Bundle Optimization:** Remove legacy unused `frontend/src/config.ts` and `frontend/src/components/Navbar.tsx`, and introduce `React.lazy` code splitting in `App.tsx` to trim the Recharts bundle below 500 kB.
-4. **Release Documentation:** Update `README.md` with the complete API reference, environment variable table (including optional `SMTP_*`), and operational runbook.
+## 3. Security Hardening, Performance, Testing & Release Readiness Milestone
+
+| # | Hash | Commit Message | Key Deliverables |
+| :--- | :--- | :--- | :--- |
+| 1 | `4543c94` | `security(backend): add Helmet headers, rate limiting, and strict CORS configuration` | `backend/src/middleware/security.ts`, `server.ts`, `helmet`, `express-rate-limit` |
+| 2 | `cd57557` | `security(backend): add NoSQL injection sanitization and log payload sanitizer` | `backend/src/middleware/sanitize.ts`, `backend/src/utils/logSanitizer.ts`, `logService.ts` |
+| 3 | `af4c2ff` | `perf(db): optimize MongoDB queries with lean(), projections, and index audit` | Explicit `.select(...)` + `.lean()` in `logService.ts` & `analyticsService.ts` |
+| 4 | `d3bb973` | `perf(frontend): implement route-level code splitting and memoized chart components` | `React.lazy` routes in `App.tsx`, `React.memo`/`useMemo` in dashboard charts |
+| 5 | `b5778cb` | `style(ui): polish mobile responsiveness, keyboard accessibility, and dark/light contrast` | `:focus-visible`, reduced-motion CSS, skip-to-content link, responsive header/modal/table accessibility |
+| 6 | `6514fac` | `refactor(cleanup): remove unused code, dead imports, and console debug statements` | Removed legacy `Navbar.tsx`, `config.ts`, `App.css`, and unused Vite assets |
+| 7 | `bf6ae20` | `test(e2e): add backend end-to-end workflow integration test` | `backend/tests/e2e-workflow.test.ts`, `backend/vitest.config.mjs` |
+| 8 | `6d2a192` | `test(frontend): add component tests for LoginPage, LogExplorer, and AlertsPage` | `LoginPage.test.tsx`, `LogExplorerPage.test.tsx`, `AlertsPage.test.tsx` |
+| 9 | `dc0df7e` | `chore(docker): validate Compose config and document environment contracts` | `backend/.env.example`, `frontend/.env.example`, `docker compose config --quiet` check |
+| 10 | `d9f00a0` | `docs(api): create comprehensive REST and SSE API documentation` | `docs/API_DOCUMENTATION.md` |
+| 11 | `728265d` | `docs(readme): update root README with architecture, setup, and demo walkthrough` | Updated root `README.md` |
+| 12 | `HEAD` | `docs(progress): finalize security audit, QA verification, and release readiness log` | Final release readiness audit & branch summary (`71` commits ahead of `main`) |
+
+---
+
+## 4. Security Audit (`npm audit`) & Known Limitations
+
+### Dependency Audit Summary (No Forced Breaking Upgrades Applied)
+- **`backend/` (3 high advisories recorded without `--force`):**
+  - `body-parser` (2.0.0–2.3.0): DoS via trailing bytes handling in transitive Express dependency.
+  - `mongoose` (9.0.0–9.12.1): `sanitizeFilter` / discriminator / prototype-pollution / `sanitizeProjection` advisories; partially mitigated by `backend/src/middleware/sanitize.ts` stripping `$`-prefixed, dot-notation, and prototype keys on all inputs.
+  - `zod` (<4.6.6): memory exhaustion advisory on oversized constrained collections.
+- **`frontend/` (4 high advisories recorded without `--force`):**
+  - `react-router` / `react-router-dom` (7.0.0–7.18.4): SSR route-manifest / turbo-stream DoS advisories (app uses client-side CSR with Vite).
+  - `source-map-js` (1.0.0–1.2.1): build-time PostCSS DoS advisory.
+  - `vite` (8.3.0–8.3.2): dev-server / Windows `launch-editor` & middleware/fs advisories (not exposed in production Nginx image).
+
+### Final Verification & Known Limitations
+- **Backend Build & Integration Tests:** Passed cleanly (`npm --prefix backend run build`; `npm --prefix backend test` -> `6` files, `24/24` tests passing using Vitest + Supertest with in-memory Mongoose model doubles).
+- **Frontend Build & Component Tests:** Passed cleanly (`npm --prefix frontend run build` -> initial entry bundle trimmed to `293.61 kB` / `90.94 kB` gzip via route splitting; `npm --prefix frontend test` -> `4` files, `11/11` tests passing across `DashboardPage`, `LoginPage`, `LogExplorerPage`, and `AlertsPage`).
+- **Docker Verification Scope:** `docker --version` (`29.8.2`), `docker compose version` (`v5.5.1`), and `docker compose config --quiet` (`exit=0`) succeeded; live image building (`docker compose build`) could not execute because the host Docker Desktop daemon (`dockerDesktopLinuxEngine` pipe) is not running.
+- **Linter Scope:** `oxlint` native Windows `.node` binding in `frontend/` is blocked by host Application Control policy; static TypeScript checking (`tsc -b`) passed with `noUnusedLocals` and `noUnusedParameters` enforced.
+- **SMTP Delivery Scope:** Real SMTP delivery remains unexecuted without configured `SMTP_*` credentials; safe fallback to in-app notifications is tested.
+- **Legacy Read Endpoints:** `GET /api/v1/logs`, `GET /api/v1/logs/:id`, and `GET /api/v1/logs/metrics` remain accessible without JWT auth for backward compatibility with existing integrations; enforce `protect` in `logRoutes.ts` if strict private-read posture is required in deployment.
