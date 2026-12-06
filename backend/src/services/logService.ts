@@ -186,13 +186,15 @@ export async function queryLogs(
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   const logs = await Log.find(filter)
+    .select('applicationId service environment level message traceId metadata timestamp')
     .populate('applicationId', 'name environment apiKeyPrefix')
     .sort(sortSpec)
     .skip((page - 1) * limit)
-    .limit(limit);
+    .limit(limit)
+    .lean();
 
   return {
-    logs,
+    logs: logs as unknown as ILog[],
     pagination: {
       page,
       limit,
@@ -209,13 +211,13 @@ export async function findLogById(id: string): Promise<ILog> {
     throw new AppError('Invalid log ID format', 400);
   }
 
-  const log = await Log.findById(id).populate(
-    'applicationId',
-    'name environment apiKeyPrefix'
-  );
+  const log = await Log.findById(id)
+    .select('applicationId service environment level message traceId metadata timestamp')
+    .populate('applicationId', 'name environment apiKeyPrefix')
+    .lean();
   if (!log) {
     throw new AppError('Log entry not found', 404);
   }
 
-  return log;
+  return log as unknown as ILog;
 }

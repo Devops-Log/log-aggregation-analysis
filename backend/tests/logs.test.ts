@@ -371,6 +371,7 @@ const mockStore = vi.hoisted(() => {
         let limitCount = items.length;
 
         const chain = {
+          select: () => chain,
           populate: () => chain,
           sort: (sortSpec: Record<string, number>) => {
             sortDir = sortSpec.timestamp === 1 ? 1 : -1;
@@ -384,21 +385,33 @@ const mockStore = vi.hoisted(() => {
             skipCount = n;
             return chain;
           },
-          limit: async (n: number) => {
+          limit: (n: number) => {
             limitCount = n;
-            return items
+            const res = items
               .slice(skipCount, skipCount + limitCount)
               .map(populateLogRecord);
+            return Object.assign(Promise.resolve(res), {
+              lean: async () => res,
+            });
           },
         };
         return chain;
       },
-      findById: (id: string) => ({
-        populate: async () => {
+      findById: (id: string) => {
+        const resolveDoc = () => {
           const found = logs.find((l) => String(l._id) === String(id));
           return found ? populateLogRecord(found) : null;
-        },
-      }),
+        };
+        const chain = {
+          select: () => chain,
+          populate: () =>
+            Object.assign(Promise.resolve(resolveDoc()), {
+              lean: async () => resolveDoc(),
+            }),
+          lean: async () => resolveDoc(),
+        };
+        return chain;
+      },
     },
   };
 });

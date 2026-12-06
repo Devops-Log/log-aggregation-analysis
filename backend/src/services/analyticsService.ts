@@ -520,7 +520,10 @@ export async function getApplicationHealthStats(
   }
 
   const [registeredApps, aggRows] = await Promise.all([
-    Application.find(appQuery).sort({ createdAt: -1 }),
+    Application.find(appQuery)
+      .select('name environment isActive apiKeyPrefix createdAt')
+      .sort({ createdAt: -1 })
+      .lean(),
     Log.aggregate<AppLogAggRow>([
       { $match: matchStage },
       {
@@ -710,9 +713,11 @@ export async function getRecentActivity(
   const limit = Math.min(50, Math.max(1, Number(filters.limit) || 15));
 
   const logs = await Log.find(matchStage)
+    .select('applicationId service environment level message traceId metadata timestamp')
     .populate('applicationId', 'name environment apiKeyPrefix')
     .sort({ timestamp: -1 })
-    .limit(limit);
+    .limit(limit)
+    .lean();
 
   return {
     range,

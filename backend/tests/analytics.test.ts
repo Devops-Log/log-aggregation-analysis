@@ -287,12 +287,20 @@ const mockStore = vi.hoisted(() => {
         applications.filter((a) =>
           filter.isActive !== undefined ? a.isActive === filter.isActive : true
         ).length,
-      find: (filter: Record<string, unknown> = {}) => ({
-        sort: async () =>
+      find: (filter: Record<string, unknown> = {}) => {
+        const list = () =>
           applications.filter((a) =>
             filter._id ? String(a._id) === String(filter._id) : true
-          ),
-      }),
+          );
+        const chain = {
+          select: () => chain,
+          sort: () =>
+            Object.assign(Promise.resolve(list()), {
+              lean: async () => list(),
+            }),
+        };
+        return chain;
+      },
       findOne: async (query: { apiKeyHash?: string }) =>
         applications.find((a) => a.apiKeyHash === query.apiKeyHash) ?? null,
       updateOne: async () => ({ modifiedCount: 1 }),
@@ -311,10 +319,11 @@ const mockStore = vi.hoisted(() => {
       find: (filter: Record<string, unknown> = {}) => {
         const filtered = logs.filter((l) => evalMatch(l, filter));
         const chain = {
+          select: () => chain,
           populate: () => chain,
           sort: () => chain,
-          limit: async (n: number) =>
-            [...filtered]
+          limit: (n: number) => {
+            const res = [...filtered]
               .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
               .slice(0, n)
               .map((l) => {
@@ -332,7 +341,11 @@ const mockStore = vi.hoisted(() => {
                       }
                     : l.applicationId,
                 };
-              }),
+              });
+            return Object.assign(Promise.resolve(res), {
+              lean: async () => res,
+            });
+          },
         };
         return chain;
       },
