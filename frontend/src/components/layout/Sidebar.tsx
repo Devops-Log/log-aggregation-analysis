@@ -106,8 +106,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="flex items-center gap-2.5 overflow-hidden rounded-xl transition hover:opacity-90"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 p-0.5 shadow-md shadow-blue-500/20">
-              <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-slate-950 dark:bg-[#090d16]">
-                <Activity className="h-4 w-4 text-blue-400" />
+              <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-white transition-colors dark:bg-[#090d16]">
+                <Activity className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               </div>
             </div>
             {!collapsed && (
@@ -185,8 +185,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="flex items-center gap-2.5 rounded-xl transition hover:opacity-90"
               >
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 p-0.5">
-                  <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-slate-950 dark:bg-[#090d16]">
-                    <Activity className="h-4 w-4 text-blue-400" />
+                  <div className="flex h-full w-full items-center justify-center rounded-[10px] bg-white transition-colors dark:bg-[#090d16]">
+                    <Activity className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                   </div>
                 </div>
                 <div>

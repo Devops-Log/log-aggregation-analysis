@@ -113,8 +113,8 @@ export const LoginPage: React.FC = () => {
       <div className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-xl shadow-slate-200/50 backdrop-blur-xl transition-colors duration-200 dark:border-slate-800 dark:bg-[#111726]/80 dark:shadow-2xl dark:shadow-black/80">
         <div className="mb-8 flex flex-col items-center text-center">
           <div className="mb-4 h-14 w-14 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-violet-600 p-0.5 shadow-xl shadow-blue-500/30">
-            <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-slate-950 dark:bg-[#090d16]">
-              <Activity className="h-7 w-7 text-blue-400" />
+            <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-white transition-colors dark:bg-[#090d16]">
+              <Activity className="h-7 w-7 text-blue-600 dark:text-blue-400" />
             </div>
           </div>
 
