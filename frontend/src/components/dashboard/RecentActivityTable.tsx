@@ -23,7 +23,7 @@ function resolveSource(log: LogItem): string {
   return log.service;
 }
 
-export const RecentActivityTable: React.FC<RecentActivityTableProps> = ({
+export const RecentActivityTable: React.FC<RecentActivityTableProps> = React.memo(({
   recentLogs,
   liveLogs,
   loading,
@@ -166,4 +166,4 @@ export const RecentActivityTable: React.FC<RecentActivityTableProps> = ({
       )}
     </section>
   );
-};
+});

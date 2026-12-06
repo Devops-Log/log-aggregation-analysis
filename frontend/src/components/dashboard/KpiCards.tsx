@@ -15,7 +15,7 @@ interface KpiCardsProps {
   loading: boolean;
 }
 
-export const KpiCards: React.FC<KpiCardsProps> = ({ summary, loading }) => {
+export const KpiCards: React.FC<KpiCardsProps> = React.memo(({ summary, loading }) => {
   if (loading && !summary) {
     return (
       <section
@@ -176,4 +176,4 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ summary, loading }) => {
       })}
     </section>
   );
-};
+});

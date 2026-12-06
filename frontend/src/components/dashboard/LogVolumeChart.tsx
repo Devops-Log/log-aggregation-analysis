@@ -26,7 +26,7 @@ const GRANULARITY_LABEL: Record<'5m' | 'hour' | 'day', string> = {
   day: 'Daily buckets (UTC)',
 };
 
-export const LogVolumeChart: React.FC<LogVolumeChartProps> = ({
+export const LogVolumeChart: React.FC<LogVolumeChartProps> = React.memo(({
   series,
   granularity = 'hour',
   loading,
@@ -153,4 +153,4 @@ export const LogVolumeChart: React.FC<LogVolumeChartProps> = ({
       </div>
     </article>
   );
-};
+});

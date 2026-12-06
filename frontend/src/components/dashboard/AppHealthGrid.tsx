@@ -48,7 +48,7 @@ interface AppHealthGridProps {
   loading: boolean;
 }
 
-export const AppHealthGrid: React.FC<AppHealthGridProps> = ({
+export const AppHealthGrid: React.FC<AppHealthGridProps> = React.memo(({
   applications,
   loading,
 }) => {
@@ -170,4 +170,4 @@ export const AppHealthGrid: React.FC<AppHealthGridProps> = ({
       )}
     </section>
   );
-};
+});
