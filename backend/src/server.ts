@@ -3,6 +3,7 @@ import cors from 'cors';
 import { env } from './config/env';
 import { connectDB } from './config/db';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
+import alertRoutes from './routes/alertRoutes';
 import analyticsRoutes from './routes/analyticsRoutes';
 import applicationRoutes from './routes/applicationRoutes';
 import authRoutes from './routes/authRoutes';
@@ -33,6 +34,7 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/applications', applicationRoutes);
 app.use('/api/v1/logs', logRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
+app.use('/api/v1/alerts', alertRoutes);
 
 // 404 & Centralized Error Handling
 app.use(notFoundHandler);
