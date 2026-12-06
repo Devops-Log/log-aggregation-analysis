@@ -71,6 +71,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                 <button
                   type="button"
                   onClick={onToggleSortOrder}
+                  aria-label={`Sort by timestamp ${sortOrder === 'desc' ? 'ascending' : 'descending'}`}
                   className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider transition hover:text-blue-600 dark:hover:text-blue-400"
                 >
                   <span>Timestamp</span>
@@ -99,13 +100,14 @@ export const LogTable: React.FC<LogTableProps> = ({
                   key={log._id}
                   onClick={() => onSelectLog(log)}
                   tabIndex={0}
+                  aria-label={`Inspect ${log.level} log from ${sourceName}`}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
                       onSelectLog(log);
                     }
                   }}
-                  className={`cursor-pointer transition ${
+                  className={`cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
                     isSelected
                       ? 'bg-blue-50/80 dark:bg-blue-500/10'
                       : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -201,6 +203,7 @@ export const LogTable: React.FC<LogTableProps> = ({
             type="button"
             onClick={() => onPageChange(pagination.page - 1)}
             disabled={!pagination.hasPrevPage}
+            aria-label="Previous page"
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
@@ -211,6 +214,7 @@ export const LogTable: React.FC<LogTableProps> = ({
             type="button"
             onClick={() => onPageChange(pagination.page + 1)}
             disabled={!pagination.hasNextPage}
+            aria-label="Next page"
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <span>Next</span>

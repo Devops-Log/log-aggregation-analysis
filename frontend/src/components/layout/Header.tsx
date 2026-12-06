@@ -175,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
               <div
                 role="dialog"
                 aria-label="Open alert notifications"
-                className="absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 dark:border-slate-800 dark:bg-[#111726] dark:shadow-black/70"
+                className="absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-80 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 dark:border-slate-800 dark:bg-[#111726] dark:shadow-black/70"
               >
                 <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-800">
                   <span className="text-xs font-bold text-slate-900 dark:text-white">
@@ -238,6 +238,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
             <button
               type="button"
               onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label="User account menu"
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white/80 px-2.5 py-1.5 text-left transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"

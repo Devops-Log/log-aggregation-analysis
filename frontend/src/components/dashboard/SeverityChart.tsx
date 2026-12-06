@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { useTheme } from '../../context/ThemeContext';
 import type { SeverityBreakdownItem } from '../../types/analytics';
@@ -19,15 +19,20 @@ interface SeverityChartProps {
   loading: boolean;
 }
 
-export const SeverityChart: React.FC<SeverityChartProps> = ({
+export const SeverityChart: React.FC<SeverityChartProps> = React.memo(({
   breakdown,
   loading,
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const total = breakdown.reduce((sum, item) => sum + item.count, 0);
-  const nonZero = breakdown.filter((item) => item.count > 0);
+  const { total, nonZero } = useMemo(
+    () => ({
+      total: breakdown.reduce((sum, item) => sum + item.count, 0),
+      nonZero: breakdown.filter((item) => item.count > 0),
+    }),
+    [breakdown]
+  );
 
   const tooltipStyle: React.CSSProperties = isDark
     ? {
@@ -119,4 +124,4 @@ export const SeverityChart: React.FC<SeverityChartProps> = ({
       )}
     </article>
   );
-};
+});

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Bar,
   BarChart,
@@ -19,7 +19,7 @@ interface AppComparisonChartProps {
   loading: boolean;
 }
 
-export const AppComparisonChart: React.FC<AppComparisonChartProps> = ({
+export const AppComparisonChart: React.FC<AppComparisonChartProps> = React.memo(({
   applications,
   loading,
 }) => {
@@ -45,16 +45,20 @@ export const AppComparisonChart: React.FC<AppComparisonChartProps> = ({
         fontSize: '12px',
       };
 
-  const chartData = applications.slice(0, 8).map((app) => ({
-    name: app.name,
-    healthy: Math.max(
-      0,
-      app.totalLogs - app.warnCount - app.errorCount - app.criticalCount
-    ),
-    warnings: app.warnCount,
-    errors: app.errorCount + app.criticalCount,
-    total: app.totalLogs,
-  }));
+  const chartData = useMemo(
+    () =>
+      applications.slice(0, 8).map((app) => ({
+        name: app.name,
+        healthy: Math.max(
+          0,
+          app.totalLogs - app.warnCount - app.errorCount - app.criticalCount
+        ),
+        warnings: app.warnCount,
+        errors: app.errorCount + app.criticalCount,
+        total: app.totalLogs,
+      })),
+    [applications]
+  );
 
   const hasData = chartData.some((item) => item.total > 0);
 
@@ -135,4 +139,4 @@ export const AppComparisonChart: React.FC<AppComparisonChartProps> = ({
       </div>
     </article>
   );
-};
+});

@@ -4,6 +4,10 @@ import { ILog, Log, LogLevel } from '../models/Log';
 import { evaluateAlertRulesForLogs } from './alertEngine';
 import { sseService } from './sseService';
 import { AppError } from '../utils/AppError';
+import {
+  sanitizeLogMessage,
+  sanitizeLogMetadata,
+} from '../utils/logSanitizer';
 import { IngestLogInput, LOG_LEVELS } from '../validators/logValidator';
 
 export interface LogQueryParams {
@@ -49,9 +53,9 @@ function buildLogPayload(
     service: input.service || application.name,
     environment: input.environment || application.environment,
     level: input.level,
-    message: input.message,
+    message: sanitizeLogMessage(input.message),
     traceId: input.traceId,
-    metadata: input.metadata || {},
+    metadata: sanitizeLogMetadata(input.metadata),
     timestamp: input.timestamp ? new Date(input.timestamp) : new Date(),
   };
 }
@@ -182,13 +186,15 @@ export async function queryLogs(
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   const logs = await Log.find(filter)
+    .select('applicationId service environment level message traceId metadata timestamp')
     .populate('applicationId', 'name environment apiKeyPrefix')
     .sort(sortSpec)
     .skip((page - 1) * limit)
-    .limit(limit);
+    .limit(limit)
+    .lean();
 
   return {
-    logs,
+    logs: logs as unknown as ILog[],
     pagination: {
       page,
       limit,
@@ -205,13 +211,13 @@ export async function findLogById(id: string): Promise<ILog> {
     throw new AppError('Invalid log ID format', 400);
   }
 
-  const log = await Log.findById(id).populate(
-    'applicationId',
-    'name environment apiKeyPrefix'
-  );
+  const log = await Log.findById(id)
+    .select('applicationId service environment level message traceId metadata timestamp')
+    .populate('applicationId', 'name environment apiKeyPrefix')
+    .lean();
   if (!log) {
     throw new AppError('Log entry not found', 404);
   }
 
-  return log;
+  return log as unknown as ILog;
 }

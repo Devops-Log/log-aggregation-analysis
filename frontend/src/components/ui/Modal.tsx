@@ -68,7 +68,7 @@ export const Modal: React.FC<ModalProps> = ({
       />
 
       <div
-        className={`relative z-10 w-full ${SIZE_CLASSES[size]} rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/20 dark:border-slate-800 dark:bg-[#111726] dark:shadow-black/80`}
+        className={`relative z-10 max-h-[90vh] w-full overflow-y-auto ${SIZE_CLASSES[size]} rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/20 dark:border-slate-800 dark:bg-[#111726] dark:shadow-black/80`}
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
           <div>
@@ -92,7 +92,7 @@ export const Modal: React.FC<ModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-4 w-4" />
           </button>
