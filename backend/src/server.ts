@@ -3,6 +3,7 @@ import cors from 'cors';
 import { env } from './config/env';
 import { connectDB } from './config/db';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
+import { sanitizeRequest } from './middleware/sanitize';
 import {
   apiRateLimiter,
   authRateLimiter,
@@ -25,6 +26,7 @@ app.disable('x-powered-by');
 app.use(securityHeaders);
 app.use(cors(createCorsOptions()));
 app.use(express.json({ limit: '1mb' }));
+app.use(sanitizeRequest);
 
 // Health check endpoint
 app.get('/health', (_req, res) => {
