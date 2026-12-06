@@ -8,6 +8,7 @@ import analyticsRoutes from './routes/analyticsRoutes';
 import applicationRoutes from './routes/applicationRoutes';
 import authRoutes from './routes/authRoutes';
 import logRoutes from './routes/logRoutes';
+import reportRoutes from './routes/reportRoutes';
 
 export const app = express();
 
@@ -35,6 +36,7 @@ app.use('/api/v1/applications', applicationRoutes);
 app.use('/api/v1/logs', logRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/alerts', alertRoutes);
+app.use('/api/v1/reports', reportRoutes);
 
 // 404 & Centralized Error Handling
 app.use(notFoundHandler);
