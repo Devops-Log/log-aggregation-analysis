@@ -175,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
               <div
                 role="dialog"
                 aria-label="Open alert notifications"
-                className="absolute right-0 mt-2 w-[calc(100vw-2rem)] max-w-80 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 dark:border-slate-800 dark:bg-[#111726] dark:shadow-black/70"
+                className="fixed inset-x-4 top-[4.5rem] z-40 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 dark:border-slate-800 dark:bg-[#111726] dark:shadow-black/70 sm:inset-x-auto sm:absolute sm:top-auto sm:right-0 sm:mt-2 sm:w-80"
               >
                 <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-800">
                   <span className="text-xs font-bold text-slate-900 dark:text-white">
