@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Bell,
+  Check,
   ChevronDown,
   LogOut,
   Menu,
@@ -8,8 +10,10 @@ import {
   User as UserIcon,
   UserCog,
 } from 'lucide-react';
+import { alertsApi } from '../../api/alerts';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import type { AlertEvent } from '../../types/alert';
 import { ThemeToggle } from '../ThemeToggle';
 
 interface HeaderProps {
@@ -33,16 +37,47 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
   const navigate = useNavigate();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [openAlerts, setOpenAlerts] = useState<AlertEvent[]>([]);
+  const [openAlertCount, setOpenAlertCount] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const bellRef = useRef<HTMLDivElement>(null);
 
   const pageTitle = ROUTE_TITLES[location.pathname] || 'CentralLog Workspace';
 
+  const fetchOpenAlerts = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await alertsApi.listEvents({ status: 'open', limit: 5 });
+      setOpenAlerts(res.events);
+      setOpenAlertCount(res.openCount);
+    } catch {
+      // Non-blocking in header
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void fetchOpenAlerts();
+    const timer = setInterval(() => {
+      void fetchOpenAlerts();
+    }, 30_000);
+    const handleRefresh = () => {
+      void fetchOpenAlerts();
+    };
+    window.addEventListener('centrallog:alerts-updated', handleRefresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('centrallog:alerts-updated', handleRefresh);
+    };
+  }, [fetchOpenAlerts]);
+
   useEffect(() => {
     setMenuOpen(false);
+    setBellOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !bellOpen) return;
 
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -51,11 +86,18 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
       ) {
         setMenuOpen(false);
       }
+      if (
+        bellRef.current &&
+        !bellRef.current.contains(event.target as Node)
+      ) {
+        setBellOpen(false);
+      }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setMenuOpen(false);
+        setBellOpen(false);
       }
     };
 
@@ -65,7 +107,18 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [menuOpen]);
+  }, [menuOpen, bellOpen]);
+
+  const handleQuickAck = async (eventId: string) => {
+    try {
+      await alertsApi.acknowledgeEvent(eventId);
+      setOpenAlerts((prev) => prev.filter((item) => item._id !== eventId));
+      setOpenAlertCount((prev) => Math.max(0, prev - 1));
+      toast.success('Alert acknowledged.');
+    } catch {
+      toast.error('Unable to acknowledge alert.');
+    }
+  };
 
   const handleLogout = () => {
     setMenuOpen(false);
@@ -97,6 +150,87 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
       </div>
 
       <div className="flex items-center gap-3">
+        {/* In-App Alert Notification Bell */}
+        {user && (
+          <div className="relative" ref={bellRef}>
+            <button
+              type="button"
+              onClick={() => {
+                setBellOpen((prev) => !prev);
+                setMenuOpen(false);
+              }}
+              aria-label="Open alert notifications"
+              aria-expanded={bellOpen}
+              className="relative inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white/80 p-2.5 text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/50 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700/80 dark:hover:text-white"
+            >
+              <Bell className="h-4 w-4" />
+              {openAlertCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] font-bold text-white shadow-sm">
+                  {openAlertCount > 99 ? '99+' : openAlertCount}
+                </span>
+              )}
+            </button>
+
+            {bellOpen && (
+              <div
+                role="dialog"
+                aria-label="Open alert notifications"
+                className="absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/10 dark:border-slate-800 dark:bg-[#111726] dark:shadow-black/70"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Open Alerts ({openAlertCount})
+                  </span>
+                  <Link
+                    to="/alerts"
+                    onClick={() => setBellOpen(false)}
+                    className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    View all
+                  </Link>
+                </div>
+
+                {openAlerts.length === 0 ? (
+                  <p className="px-3 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                    All caught up — no open incidents.
+                  </p>
+                ) : (
+                  <div className="max-h-72 divide-y divide-slate-200 overflow-y-auto dark:divide-slate-800">
+                    {openAlerts.map((alert) => (
+                      <div key={alert._id} className="space-y-1.5 px-3 py-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                            {alert.ruleName}
+                          </span>
+                          <span className="rounded bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-red-600 dark:text-red-400">
+                            {alert.severity}
+                          </span>
+                        </div>
+                        <p className="line-clamp-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                          {alert.message}
+                        </p>
+                        <div className="flex items-center justify-between pt-0.5">
+                          <span className="font-mono text-[10px] text-slate-400">
+                            {new Date(alert.triggeredAt).toLocaleTimeString()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickAck(alert._id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-300"
+                          >
+                            <Check className="h-2.5 w-2.5" />
+                            <span>Ack</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <ThemeToggle />
 
         {user && (
