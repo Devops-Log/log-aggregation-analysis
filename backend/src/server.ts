@@ -3,6 +3,13 @@ import cors from 'cors';
 import { env } from './config/env';
 import { connectDB } from './config/db';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
+import {
+  apiRateLimiter,
+  authRateLimiter,
+  createCorsOptions,
+  ingestRateLimiter,
+  securityHeaders,
+} from './middleware/security';
 import adminRoutes from './routes/adminRoutes';
 import alertRoutes from './routes/alertRoutes';
 import analyticsRoutes from './routes/analyticsRoutes';
@@ -13,14 +20,11 @@ import reportRoutes from './routes/reportRoutes';
 
 export const app = express();
 
-// Middleware
-app.use(
-  cors({
-    origin: env.CORS_ORIGIN,
-    credentials: true,
-  })
-);
-app.use(express.json());
+// Security Headers, CORS & Body Limits
+app.disable('x-powered-by');
+app.use(securityHeaders);
+app.use(cors(createCorsOptions()));
+app.use(express.json({ limit: '1mb' }));
 
 // Health check endpoint
 app.get('/health', (_req, res) => {
@@ -30,6 +34,12 @@ app.get('/health', (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+// Tiered Rate Limiting
+app.use('/api/v1/auth/login', authRateLimiter);
+app.use('/api/v1/auth/register', authRateLimiter);
+app.use('/api/v1/logs/ingest', ingestRateLimiter);
+app.use('/api/v1', apiRateLimiter);
 
 // API Routes
 app.use('/api/v1/auth', authRoutes);
