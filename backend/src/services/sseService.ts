@@ -80,6 +80,52 @@ class SseBroadcasterService {
     }
   }
 
+  public broadcastAlert(rawAlert: unknown): void {
+    if (this.clients.size === 0 || !rawAlert || typeof rawAlert !== 'object') {
+      return;
+    }
+
+    const record =
+      'toObject' in rawAlert &&
+      typeof (rawAlert as { toObject?: () => Record<string, unknown> })
+        .toObject === 'function'
+        ? (rawAlert as { toObject: () => Record<string, unknown> }).toObject()
+        : (rawAlert as Record<string, unknown>);
+
+    const payload = {
+      _id: String(record._id ?? ''),
+      ruleId: String(record.ruleId ?? ''),
+      ruleName: String(record.ruleName ?? ''),
+      applicationId: record.applicationId ? String(record.applicationId) : null,
+      applicationName: String(record.applicationName ?? 'All Applications'),
+      severity: String(record.severity ?? 'ERROR'),
+      matchedCount: Number(record.matchedCount ?? 0),
+      thresholdCount: Number(record.thresholdCount ?? 0),
+      windowMinutes: Number(record.windowMinutes ?? 15),
+      message: String(record.message ?? ''),
+      status: String(record.status ?? 'open'),
+      triggeredAt: record.triggeredAt
+        ? new Date(record.triggeredAt as string | Date).toISOString()
+        : new Date().toISOString(),
+    };
+
+    for (const [clientId, client] of this.clients.entries()) {
+      if (
+        client.filters.applicationId &&
+        client.filters.applicationId !== 'ALL' &&
+        payload.applicationId &&
+        payload.applicationId !== client.filters.applicationId
+      ) {
+        continue;
+      }
+
+      const ok = this.writeEvent(client.res, 'alert', payload);
+      if (!ok) {
+        this.removeClient(clientId);
+      }
+    }
+  }
+
   private ensureHeartbeat(): void {
     if (this.heartbeatTimer) return;
     this.heartbeatTimer = setInterval(() => {

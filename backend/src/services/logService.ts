@@ -1,6 +1,7 @@
 import mongoose, { SortOrder } from 'mongoose';
 import { AuthenticatedApplication } from '../middleware/apiKeyAuth';
 import { ILog, Log, LogLevel } from '../models/Log';
+import { evaluateAlertRulesForLogs } from './alertEngine';
 import { sseService } from './sseService';
 import { AppError } from '../utils/AppError';
 import { IngestLogInput, LOG_LEVELS } from '../validators/logValidator';
@@ -62,6 +63,11 @@ export async function ingestSingleLog(
   const payload = buildLogPayload(application, input);
   const created = await Log.create(payload);
   sseService.broadcastLog(created);
+  try {
+    await evaluateAlertRulesForLogs([created]);
+  } catch (err) {
+    console.error('[AlertEngine] Evaluation error:', err);
+  }
   return created;
 }
 
@@ -72,6 +78,11 @@ export async function ingestBatchLogs(
   const docs = inputs.map((item) => buildLogPayload(application, item));
   const inserted = (await Log.insertMany(docs)) as unknown as ILog[];
   sseService.broadcastLogs(inserted as unknown[]);
+  try {
+    await evaluateAlertRulesForLogs(inserted);
+  } catch (err) {
+    console.error('[AlertEngine] Batch evaluation error:', err);
+  }
   return {
     insertedCount: inserted.length,
     logs: inserted,
