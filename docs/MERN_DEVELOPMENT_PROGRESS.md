@@ -2,7 +2,7 @@
 
 **Repository:** `Devops-Log/log-aggregation-analysis`  
 **Active Branch:** `feature/mern-development` (branched from `main` @ `6b92c51`)  
-**Last Updated:** 2026-12-05
+**Last Updated:** 2026-12-06
 
 ---
 
@@ -10,63 +10,67 @@
 
 ### Completed Foundations
 - **Backend Core & Auth (`backend/`):**
-  - Zod fail-fast environment config (`backend/src/config/env.ts`), `AppError` + centralized `errorHandler` & `notFoundHandler`, Zod `validate` middleware, `protect` JWT middleware, and `authorize(...roles)` RBAC guard.
-  - Hardened auth endpoints (`/register`, `/login`, `/me`, `/profile`, admin `/users`) with `12/12` passing integration tests (`backend/tests/auth.test.ts`).
+  - Zod fail-fast environment config (`backend/src/config/env.ts`), `AppError` + centralized `errorHandler` & `notFoundHandler`, Zod `validate` middleware, `protect` JWT middleware, and `authorize(...roles)` RBAC guard (`12/12` auth/RBAC tests passing).
 - **Application Management, API Key Ingestion & Log Explorer:**
-  - `Application` model (`backend/src/models/Application.ts`) and SHA-256 key utility (`backend/src/utils/apiKey.ts`) generating `cl_live_<32hex>` keys, persisting only `apiKeyHash` (`select: false`) + `apiKeyPrefix` (`cl_live_xxxx`), and revealing raw keys once on creation/rotation.
-  - Extended `Log` model (`backend/src/models/Log.ts`) with `applicationId` (`ObjectId` ref), `environment`, `traceId`, `DEBUG | INFO | WARN | ERROR | CRITICAL` severities, compound index `{ applicationId: 1, level: 1, timestamp: -1 }`, and text index on `message`.
-  - Application CRUD & key rotation endpoints (`/api/v1/applications`, `/api/v1/applications/:id/rotate-key`) with JWT + RBAC enforcement.
-  - `X-API-Key` ingestion middleware (`backend/src/middleware/apiKeyAuth.ts`) and Zod-validated single (`POST /api/v1/logs/ingest`) & batch (`POST /api/v1/logs/ingest/batch`, max 500/req) ingestion endpoints.
-  - Server-side log search, filtering (`search`, `applicationId`, `service`, `level`, `environment`, `from`, `to`), sorting, pagination (`GET /api/v1/logs`), log detail (`GET /api/v1/logs/:id`), and dev/admin-scoped sample log generator (`POST /api/v1/logs/seed`).
-  - Frontend typed API modules (`applications.ts`, `logs.ts`, `types/log.ts`), `ApplicationsPage` (with `CreateAppModal` & one-time `ApiKeyModal` + cURL snippet), and `LogExplorerPage` (`LogFilterBar`, `LogTable`, `SeverityBadge`, `LogDetailDrawer`).
+  - `Application` model (`cl_live_<32hex>` keys, SHA-256 `apiKeyHash` + `apiKeyPrefix`), extended `Log` schema, `X-API-Key` single/batch ingestion, server-side search/filter/sort/pagination, `ApplicationsPage`, and `LogExplorerPage` (`5/5` log/app tests passing).
+- **Dashboard Analytics & Real-Time SSE Streaming:**
+  - MongoDB aggregation pipelines (`analyticsService.ts`), authenticated SSE stream (`GET /api/v1/logs/stream`) with 25s heartbeats and `X-Accel-Buffering: no`, `useLogStream` hook, and modular Recharts `DashboardPage` (`3/3` backend analytics/SSE tests + `4/4` frontend Dashboard tests passing).
+- **Alerting Engine, Log Export Reporting, Admin & Profile:**
+  - `AlertRule`, `AlertEvent`, and `AuditLog` Mongoose models.
+  - Real-time threshold & time-window alert engine (`alertEngine.ts`) hooked into log ingestion with cooldown duplicate suppression, SSE `alert` event broadcasting, and optional Nodemailer SMTP dispatch (`notificationService.ts`) that safely falls back to in-app notifications when SMTP env vars are absent.
+  - CSV/JSON log export service & preview endpoints (`exportService.ts`, `GET /api/v1/reports/preview`, `GET /api/v1/reports/export`).
+  - Admin user/role management & audit log endpoints (`/api/v1/admin/*`) and UI (`AlertsPage`, `Header` notification bell, `ReportsPage`, `AdminPage`, `ProfilePage`).
 - **DevOps / Containerization (Protected — Untouched):**
   - `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, and `frontend/nginx.conf` remain unchanged.
 
 ---
 
-## 2. Application Management, Ingestion & Log Explorer Milestone Commits
+## 2. Alerting, Export Reporting & Administration Milestone Commits
 
 | # | Hash | Commit Message | Key Deliverables |
 | :--- | :--- | :--- | :--- |
-| 1 | `0863064` | `feat(db): create Application model with hashed API key fields and indexes` | `Application.ts`, `utils/apiKey.ts` |
-| 2 | `c67de57` | `feat(db): extend Log schema with applicationId, environment, traceId, and text index` | `Log.ts` schema + `DEBUG` severity compatibility |
-| 3 | `a8ba309` | `feat(applications): implement Application CRUD and API key rotation endpoints` | `applicationController.ts`, `applicationRoutes.ts`, `applicationValidator.ts` |
-| 4 | `45feec9` | `feat(auth): add X-API-Key validation middleware for log ingestion` | `middleware/apiKeyAuth.ts` |
-| 5 | `4ddcc38` | `feat(logs): implement single and batch log ingestion endpoints with Zod validation` | `logValidator.ts`, `logService.ts`, `/ingest`, `/ingest/batch` |
-| 6 | `c4ee10d` | `feat(logs): implement server-side log search, filtering, sorting, and pagination API` | `queryLogs`, `findLogById`, `GET /logs`, `GET /logs/:id` |
-| 7 | `5b1bcfe` | `feat(logs): add dev-only application-scoped sample log generator endpoint` | App-scoped `POST /logs/seed` (`metadata.isSample: true`) |
-| 8 | `514fde6` | `feat(frontend): add typed API modules for applications and logs` | `api/applications.ts`, `api/logs.ts`, `types/log.ts` |
-| 9 | `85c49b1` | `feat(ui): build Applications management page with registration and key reveal modal` | `ApplicationsPage.tsx`, `CreateAppModal.tsx`, `ApiKeyModal.tsx` |
-| 10 | `593382a` | `feat(ui): create Log Explorer filter bar with search, severity, app, and date-range controls` | `LogFilterBar.tsx`, `frontend/.gitignore` `/logs` fix |
-| 11 | `f7e9913` | `feat(ui): build Log Explorer table with severity badges, monospace formatting, and pagination` | `LogTable.tsx`, `SeverityBadge.tsx` |
-| 12 | `483db9c` | `feat(ui): build Log Detail Drawer with structured JSON metadata inspector` | `LogDetailDrawer.tsx` |
-| 13 | `569c138` | `feat(ui): assemble LogExplorerPage with loading, empty, and error states` | `LogExplorerPage.tsx`, `App.tsx` route wiring |
-| 14 | `b88dee5` | `test(logs): add backend integration tests for API key ingestion and log search` | `backend/tests/logs.test.ts` (5 integration test suites) |
-| 15 | `HEAD` | `docs(progress): record application management, ingestion, and log explorer milestone` | Milestone record & analytics handover |
+| 1 | `b0754c9` | `feat(db): create AlertRule, AlertEvent, and AuditLog Mongoose models` | `AlertRule.ts`, `AlertEvent.ts`, `AuditLog.ts` |
+| 2 | `11fbbd7` | `feat(alerts): implement alert evaluation engine with time-window and cooldown logic` | `alertEngine.ts`, `sseService.broadcastAlert`, `logService` hook |
+| 3 | `3f55ef8` | `feat(alerts): add optional SMTP notification service with safe fallback` | `notificationService.ts` + optional `nodemailer` hook |
+| 4 | `f2766d4` | `feat(alerts): implement AlertRule CRUD and AlertEvent history/acknowledgement API` | `alertController.ts`, `alertRoutes.ts`, `alertValidator.ts` |
+| 5 | `62e3a71` | `feat(reports): implement CSV and JSON log export service and endpoints` | `exportService.ts`, `reportController.ts`, `reportRoutes.ts` |
+| 6 | `f90ebda` | `feat(admin): implement admin user management, role updates, and audit logging` | `auditService.ts`, `adminController.ts`, `adminRoutes.ts` |
+| 7 | `ce4cb43` | `feat(frontend): add typed API clients for alerts, reports, and admin` | `api/alerts.ts`, `api/reports.ts`, `api/admin.ts`, `types/alert.ts` |
+| 8 | `2fc81c0` | `feat(ui): build Alert Rules management tab with create/edit modal and enable toggle` | `AlertRuleModal.tsx`, `AlertRulesList.tsx` |
+| 9 | `b285e9b` | `feat(ui): build Alert History table, acknowledgement workflow, and Header notification bell` | `AlertHistoryList.tsx`, `AlertsPage.tsx`, `Header.tsx` bell |
+| 10 | `11051d8` | `feat(ui): build Reports and Log Export page with date-range and app filters` | `ReportsPage.tsx` |
+| 11 | `257667d` | `feat(ui): build Admin Dashboard with user/role management and audit log viewer` | `AdminPage.tsx` |
+| 12 | `27deb4d` | `feat(ui): build User Profile and password management page` | `ProfilePage.tsx`, `App.tsx` (all placeholder shells replaced) |
+| 13 | `17e0c0b` | `test(alerts-admin): add backend tests for alert engine, exports, and admin RBAC` | `backend/tests/alerts.test.ts`, `backend/tests/admin.test.ts` |
+| 14 | `HEAD` | `docs(progress): record alerting engine, export reporting, and admin milestone` | Milestone record & release readiness handover |
 
-### New & Updated API Endpoints
-- `GET /api/v1/applications` (`protect`, `admin | viewer`) — List applications with optional `environment`, `isActive`, `search` filters.
-- `GET /api/v1/applications/:id` (`protect`, `admin | viewer`) — Fetch single application metadata (no `apiKeyHash`).
-- `POST /api/v1/applications` (`protect`, `admin`) — Register application and return raw `apiKey` once.
-- `PATCH /api/v1/applications/:id` (`protect`, `admin`) — Update application metadata or toggle `isActive`.
-- `POST /api/v1/applications/:id/rotate-key` (`protect`, `admin`) — Rotate API key, invalidating previous hash and returning new `apiKey` once.
-- `DELETE /api/v1/applications/:id` (`protect`, `admin`) — Delete application registration.
-- `POST /api/v1/logs/ingest` (`apiKeyAuth`) — Ingest a single validated log entry tagged with `req.application.id`.
-- `POST /api/v1/logs/ingest/batch` (`apiKeyAuth`) — Ingest up to 500 validated log entries per request.
-- `GET /api/v1/logs` — Server-side filtered, sorted, and paginated log query (`search`, `applicationId`, `service`, `level`, `environment`, `from`, `to`, `sortBy`, `sortOrder`, `page`, `limit`).
-- `GET /api/v1/logs/:id` — Fetch full log detail with populated application metadata.
-- `POST /api/v1/logs/seed` (`protect`, `admin`, non-prod) — Generate realistic sample logs (`metadata.isSample: true`) scoped to an optional `applicationId`.
+### New Alerting, Reporting & Admin Endpoints
+- `GET /api/v1/alerts/rules` (`protect`) — List configured alert rules.
+- `POST /api/v1/alerts/rules` (`protect`, `admin`) — Create threshold/window/cooldown rule.
+- `PATCH /api/v1/alerts/rules/:id` (`protect`, `admin`) — Update alert rule.
+- `PATCH /api/v1/alerts/rules/:id/toggle` (`protect`, `admin`) — Enable/disable rule.
+- `DELETE /api/v1/alerts/rules/:id` (`protect`, `admin`) — Delete alert rule.
+- `GET /api/v1/alerts/events` (`protect`) — Paginated alert incident history + `openCount`.
+- `PATCH /api/v1/alerts/events/:id/acknowledge` (`protect`) — Acknowledge an open alert event.
+- `PATCH /api/v1/alerts/events/:id/resolve` (`protect`) — Resolve an alert event.
+- `GET /api/v1/reports/preview` (`protect`) — Preview matching record count & severity breakdown.
+- `GET /api/v1/reports/export` (`protect`) — Download RFC-4180 CSV or JSON log attachment (`format=csv|json`).
+- `GET /api/v1/admin/users` (`protect`, `admin`) — List workspace users without password hashes.
+- `PATCH /api/v1/admin/users/:id/role` (`protect`, `admin`) — Update user role (self-demotion blocked) + audit log.
+- `DELETE /api/v1/admin/users/:id` (`protect`, `admin`) — Delete user (self-deletion blocked) + audit log.
+- `GET /api/v1/admin/audit-logs` (`protect`, `admin`) — Paginated administrative audit trail.
 
 ### Verification Summary
 - **Backend TypeScript Build (`npm --prefix backend run build`):** Passed (`0` errors).
-- **Frontend Build (`npm --prefix frontend run build`):** Passed (`tsc -b && vite build`, `0` errors; `2,494` modules transformed).
-- **Backend Integration Tests (`npm --prefix backend test`):** Passed (`2` files, `17/17` tests — `12` in `auth.test.ts`, `5` in `logs.test.ts` using Vitest + Supertest with in-memory Mongoose model doubles).
-- **API Key Hygiene Audit:** Confirmed `apiKeyHash` is `select: false` and excluded in `toJSON`/`toObject`, and zero `console.*` statements log raw keys.
+- **Frontend Build (`npm --prefix frontend run build`):** Passed (`tsc -b && vite build`, `0` errors; `2,511` modules transformed).
+- **Backend Integration Tests (`npm --prefix backend test`):** Passed (`5` files, `23/23` tests — `auth.test.ts` 12, `logs.test.ts` 5, `analytics.test.ts` 3, `alerts.test.ts` 1, `admin.test.ts` 2 using Vitest + Supertest with in-memory Mongoose model doubles).
+- **Frontend Component Tests (`npm --prefix frontend test`):** Passed (`1` file, `4/4` tests in `DashboardPage.test.tsx`).
+- **SMTP Note:** Real SMTP email delivery was not executed because `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS` are not configured; fallback behavior when unconfigured is verified by `alerts.test.ts`.
 
 ---
 
-## 3. Handover Notes for Analytics & Real-Time Monitoring Phase
-1. **Migrate `DashboardPage.tsx` to `apiClient`:** Replace raw `fetch` + `frontend/src/config.ts` with `logsApi` / `apiClient` and extend `GET /api/v1/logs/metrics` with optional `applicationId` and time-window aggregations (including `DEBUG` severity visualization).
-2. **Protect Read Endpoints Consistently:** Once `DashboardPage.tsx` uses `apiClient`, apply `protect` middleware to `GET /api/v1/logs`, `GET /api/v1/logs/:id`, and `GET /api/v1/logs/metrics`, and clean up unused `frontend/src/config.ts` and `frontend/src/components/Navbar.tsx`.
-3. **Real-Time Monitoring & Alerting:** Add live auto-refresh / SSE or polling controls on `DashboardPage` & `LogExplorerPage`, implement `Applications` analytics drill-downs, and build the Alert Rules & Incidents modules (`/alerts`).
-4. **Bundle Optimization:** Consider `React.lazy` route-level code splitting for Recharts-heavy pages to eliminate Vite's >500 kB chunk warning.
+## 3. Handover Notes for Final Testing, Security & Release Readiness Phase
+1. **Security & Route Hardening:** Add `protect` middleware to legacy read endpoints (`GET /api/v1/logs`, `GET /api/v1/logs/:id`, `GET /api/v1/logs/metrics`) and consider HTTP rate limiting (`express-rate-limit`) on `/api/v1/auth/login` and `/api/v1/logs/ingest`.
+2. **Additional Frontend & E2E Tests:** Add component tests for `ApplicationsPage`, `LogExplorerPage`, `AlertsPage`, `ReportsPage`, and `AdminPage`, plus a full Docker Compose smoke test.
+3. **Code Cleanup & Bundle Optimization:** Remove legacy unused `frontend/src/config.ts` and `frontend/src/components/Navbar.tsx`, and introduce `React.lazy` code splitting in `App.tsx` to trim the Recharts bundle below 500 kB.
+4. **Release Documentation:** Update `README.md` with the complete API reference, environment variable table (including optional `SMTP_*`), and operational runbook.
