@@ -160,9 +160,9 @@ export const KpiCards: React.FC<KpiCardsProps> = React.memo(({ summary, loading 
 
               {card.badge && (
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${card.badge.classes}`}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${card.badge.classes}`}
                 >
-                  {TrendIcon && <TrendIcon className="h-3 w-3" />}
+                  {TrendIcon && <TrendIcon className="h-3 w-3 shrink-0" />}
                   <span>{card.badge.label}</span>
                 </span>
               )}
