@@ -7,7 +7,6 @@ import {
   Lock,
   Mail,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
 import { apiClient, ApiClientError } from '../api/client';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -39,13 +38,6 @@ export const LoginPage: React.FC = () => {
   if (!isLoading && isAuthenticated) {
     return <Navigate to="/dashboard" replace />;
   }
-
-  const handleQuickDemoFill = () => {
-    setEmail('admin@centrallog.local');
-    setPassword('password123');
-    setError(null);
-    setFieldErrors({});
-  };
 
   const validateForm = (): boolean => {
     const nextErrors: FieldErrors = {};
@@ -132,17 +124,6 @@ export const LoginPage: React.FC = () => {
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Enterprise DevOps Monitoring &amp; Observability
           </p>
-        </div>
-
-        <div className="mb-6">
-          <button
-            type="button"
-            onClick={handleQuickDemoFill}
-            className="group flex w-full items-center justify-center space-x-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-semibold text-blue-700 shadow-sm transition-all hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-600/20 dark:text-blue-300 dark:hover:bg-blue-600/30"
-          >
-            <Sparkles className="h-4 w-4 text-blue-600 transition-transform group-hover:scale-110 dark:text-blue-400" />
-            <span>Quick Demo Fill (Admin)</span>
-          </button>
         </div>
 
         {error && (

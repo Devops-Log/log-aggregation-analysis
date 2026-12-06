@@ -85,7 +85,7 @@ describe('LoginPage', () => {
     expect(apiClient.post).not.toHaveBeenCalled();
   });
 
-  it('populates credentials via Quick Demo Fill and submits login successfully', async () => {
+  it('submits valid credentials successfully without exposing a quick-fill button', async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.post).mockResolvedValue({
       success: true,
@@ -100,15 +100,12 @@ describe('LoginPage', () => {
 
     renderLogin();
 
-    await user.click(
-      screen.getByRole('button', { name: /Quick Demo Fill \(Admin\)/i })
-    );
+    expect(
+      screen.queryByRole('button', { name: /Quick Demo Fill/i })
+    ).not.toBeInTheDocument();
 
-    expect(screen.getByLabelText(/Work Email/i)).toHaveValue(
-      'admin@centrallog.local'
-    );
-    expect(screen.getByLabelText(/Password/i)).toHaveValue('password123');
-
+    await user.type(screen.getByLabelText(/Work Email/i), 'admin@centrallog.local');
+    await user.type(screen.getByLabelText(/Password/i), 'password123');
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     await waitFor(() => {
