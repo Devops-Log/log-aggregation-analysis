@@ -243,8 +243,16 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
               aria-haspopup="menu"
               className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white/80 px-2.5 py-1.5 text-left transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:bg-slate-800"
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">
-                <UserIcon className="h-4 w-4" />
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-blue-600/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={`${user.name} avatar`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <UserIcon className="h-4 w-4" />
+                )}
               </div>
 
               <div className="hidden sm:block">
