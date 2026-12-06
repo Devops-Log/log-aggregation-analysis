@@ -1,56 +1,20 @@
-import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import { Layers } from 'lucide-react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminRoute } from './components/auth/AdminRoute';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { DashboardLayout } from './components/layout/DashboardLayout';
-import { EmptyState } from './components/ui/EmptyState';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
+import { AdminPage } from './pages/AdminPage';
+import { AlertsPage } from './pages/AlertsPage';
 import { ApplicationsPage } from './pages/ApplicationsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LogExplorerPage } from './pages/LogExplorerPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { RegisterPage } from './pages/RegisterPage';
-
-interface ModulePlaceholderProps {
-  title: string;
-  phase: string;
-  description: string;
-}
-
-const ModulePlaceholder: React.FC<ModulePlaceholderProps> = ({
-  title,
-  phase,
-  description,
-}) => {
-  const navigate = useNavigate();
-
-  return (
-    <div className="p-4 lg:p-8">
-      <div className="mb-6 flex items-center gap-3">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          {title}
-        </h1>
-        <span className="rounded-md border border-blue-500/20 bg-blue-500/10 px-2.5 py-0.5 font-mono text-xs text-blue-600 dark:text-blue-400">
-          {phase}
-        </span>
-      </div>
-
-      <EmptyState
-        title={`${title} Workspace Ready`}
-        description={description}
-        icon={<Layers className="h-6 w-6 text-blue-500" />}
-        action={{
-          label: 'Return to Dashboard',
-          onClick: () => navigate('/dashboard'),
-        }}
-      />
-    </div>
-  );
-};
+import { ReportsPage } from './pages/ReportsPage';
 
 export function App() {
   return (
@@ -65,52 +29,19 @@ export function App() {
               <Route element={<ProtectedRoute />}>
                 <Route element={<DashboardLayout />}>
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                  <Route path="/analytics" element={<Navigate to="/dashboard" replace />} />
+                  <Route
+                    path="/analytics"
+                    element={<Navigate to="/dashboard" replace />}
+                  />
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/logs" element={<LogExplorerPage />} />
                   <Route path="/applications" element={<ApplicationsPage />} />
-                  <Route
-                    path="/alerts"
-                    element={
-                      <ModulePlaceholder
-                        title="Alert Rules & Incidents"
-                        phase="Upcoming Module"
-                        description="Configure threshold and pattern-based alert rules, review triggered incidents, and manage acknowledgments."
-                      />
-                    }
-                  />
-                  <Route
-                    path="/reports"
-                    element={
-                      <ModulePlaceholder
-                        title="Analytics & Reports"
-                        phase="Upcoming Module"
-                        description="Generate scheduled observability reports, incident summaries, and compliance exports."
-                      />
-                    }
-                  />
-                  <Route
-                    path="/profile"
-                    element={
-                      <ModulePlaceholder
-                        title="Profile & Security"
-                        phase="Upcoming Module"
-                        description="Manage your profile display name, rotate account credentials, and inspect session permissions."
-                      />
-                    }
-                  />
+                  <Route path="/alerts" element={<AlertsPage />} />
+                  <Route path="/reports" element={<ReportsPage />} />
+                  <Route path="/profile" element={<ProfilePage />} />
 
                   <Route element={<AdminRoute />}>
-                    <Route
-                      path="/admin"
-                      element={
-                        <ModulePlaceholder
-                          title="Admin Console"
-                          phase="Upcoming Module"
-                          description="Manage workspace users, assign RBAC roles, and configure log retention and ingestion keys."
-                        />
-                      }
-                    />
+                    <Route path="/admin" element={<AdminPage />} />
                   </Route>
                 </Route>
               </Route>
