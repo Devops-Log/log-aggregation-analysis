@@ -3,6 +3,7 @@ import { AlertEvent, IAlertEvent } from '../models/AlertEvent';
 import { AlertRule, IAlertRule } from '../models/AlertRule';
 import { Application } from '../models/Application';
 import { ILog, Log } from '../models/Log';
+import { sendAlertEmailNotification } from './notificationService';
 import { sseService } from './sseService';
 
 function escapeRegex(value: string): string {
@@ -118,6 +119,19 @@ export async function evaluateAlertRulesForLogs(
       { _id: rule._id },
       { $set: { lastTriggeredAt: now } }
     );
+
+    if (rule.notifyEmail && rule.notificationEmail) {
+      const dispatch = await sendAlertEmailNotification(
+        createdEvent,
+        rule.notificationEmail
+      );
+      if (dispatch.sent) {
+        await AlertEvent.updateOne(
+          { _id: createdEvent._id },
+          { $set: { emailDispatched: true } }
+        );
+      }
+    }
 
     sseService.broadcastAlert(createdEvent);
     triggeredEvents.push(createdEvent);
