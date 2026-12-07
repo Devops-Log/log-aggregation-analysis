@@ -151,6 +151,51 @@ pipeline {
                 '''
             }
         }
+
+        stage('Tag Docker Hub Images') {
+            steps {
+                sh '''
+                    docker tag "$BACKEND_IMAGE:ci-$BUILD_NUMBER" \
+                      "city2484/centrallog-backend:mern-ci-$BUILD_NUMBER"
+
+                    docker tag "$FRONTEND_IMAGE:ci-$BUILD_NUMBER" \
+                      "city2484/centrallog-frontend:mern-ci-$BUILD_NUMBER"
+                '''
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'docker-hub-creds',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        export DOCKER_HOST=unix:///run/user/1001/docker.sock
+                        export DOCKER_CONFIG="$(mktemp -d)"
+
+                        trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        printf '%s' "$DOCKER_TOKEN" | docker login \
+                          --username "$DOCKER_USER" \
+                          --password-stdin
+
+                        docker push "city2484/centrallog-backend:mern-ci-$BUILD_NUMBER"
+
+                        docker push "city2484/centrallog-frontend:mern-ci-$BUILD_NUMBER"
+
+                        echo "MERN Docker images published successfully."
+                    '''
+                }
+            }
+        }
+
     }
 
     post {
