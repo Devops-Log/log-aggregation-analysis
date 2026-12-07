@@ -6,11 +6,14 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 30, unit: 'MINUTES')
     }
 
     environment {
-        BACKEND_IMAGE = 'centrallog-backend:ci'
-        FRONTEND_IMAGE = 'centrallog-frontend:ci'
+        NODE_IMAGE = 'node:24-alpine'
+        BACKEND_IMAGE = 'centrallog-backend'
+        FRONTEND_IMAGE = 'centrallog-frontend'
     }
 
     stages {
@@ -21,14 +24,62 @@ pipeline {
             }
         }
 
-        stage('Backend Tests & Build') {
+        stage('Verify Docker') {
             steps {
                 sh '''
-                    docker run --rm --network none \
+                    docker --version
+                    docker compose version
+                    docker context show
+                    docker info
+                '''
+            }
+        }
+
+        stage('Install Backend Dependencies') {
+            steps {
+                sh '''
+                    docker run --rm \
                       -v "$WORKSPACE/backend:/app" \
                       -w /app \
-                      node:24-alpine \
-                      sh -c "npm ci && npm test && npm run build"
+                      "$NODE_IMAGE" npm ci
+                '''
+            }
+        }
+
+        stage('Backend Tests') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --network none \
+                      -e NODE_ENV=test \
+                      -e MONGO_URI=mongodb://127.0.0.1:27017/centrallog_test \
+                      -e JWT_SECRET=ci-test-only-secret-not-for-production \
+                      -v "$WORKSPACE/backend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm test
+                '''
+            }
+        }
+
+        stage('Backend Build') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --network none \
+                      -v "$WORKSPACE/backend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm run build
+                '''
+            }
+        }
+
+        stage('Install Frontend Dependencies') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      -v "$WORKSPACE/frontend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm ci --include=optional
                 '''
             }
         }
@@ -36,11 +87,12 @@ pipeline {
         stage('Frontend Tests') {
             steps {
                 sh '''
-                    docker run --rm --network none \
+                    docker run --rm \
+                      --network none \
+                      -e CI=true \
                       -v "$WORKSPACE/frontend:/app" \
                       -w /app \
-                      node:24-alpine \
-                      sh -c "npm ci && npm test"
+                      "$NODE_IMAGE" npm test
                 '''
             }
         }
@@ -48,11 +100,11 @@ pipeline {
         stage('Frontend Lint') {
             steps {
                 sh '''
-                    docker run --rm --network none \
+                    docker run --rm \
+                      --network none \
                       -v "$WORKSPACE/frontend:/app" \
                       -w /app \
-                      node:24-alpine \
-                      sh -c "npm run lint"
+                      "$NODE_IMAGE" npm run lint
                 '''
             }
         }
@@ -60,11 +112,12 @@ pipeline {
         stage('Frontend Build') {
             steps {
                 sh '''
-                    docker run --rm --network none \
+                    docker run --rm \
+                      --network none \
+                      -e VITE_API_BASE_URL=/api/v1 \
                       -v "$WORKSPACE/frontend:/app" \
                       -w /app \
-                      node:24-alpine \
-                      sh -c "npm run build"
+                      "$NODE_IMAGE" npm run build
                 '''
             }
         }
@@ -73,7 +126,7 @@ pipeline {
             steps {
                 sh '''
                     docker build \
-                      -t "$BACKEND_IMAGE" \
+                      -t "$BACKEND_IMAGE:ci-$BUILD_NUMBER" \
                       ./backend
                 '''
             }
@@ -84,8 +137,17 @@ pipeline {
                 sh '''
                     docker build \
                       --build-arg VITE_API_BASE_URL=/api/v1 \
-                      -t "$FRONTEND_IMAGE" \
+                      -t "$FRONTEND_IMAGE:ci-$BUILD_NUMBER" \
                       ./frontend
+                '''
+            }
+        }
+
+        stage('Verify Docker Images') {
+            steps {
+                sh '''
+                    docker image inspect "$BACKEND_IMAGE:ci-$BUILD_NUMBER"
+                    docker image inspect "$FRONTEND_IMAGE:ci-$BUILD_NUMBER"
                 '''
             }
         }
@@ -93,15 +155,15 @@ pipeline {
 
     post {
         success {
-            echo 'CI Pipeline completed successfully!'
+            echo 'CentralLog MERN CI completed successfully!'
         }
 
         failure {
-            echo 'CI Pipeline failed. Check the stage logs.'
+            echo 'CentralLog MERN CI failed. Check the stage logs.'
         }
 
         always {
-            echo 'CentralLog CI Pipeline execution finished.'
+            echo 'CentralLog MERN CI execution finished.'
         }
     }
 }
