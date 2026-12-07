@@ -1,6 +1,8 @@
 node_modules
 dist
 .env
-.git
+.env.*
+*.env
 *.log
 npm-debug.log*
+.git

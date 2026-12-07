@@ -21,6 +21,9 @@ import reportRoutes from './routes/reportRoutes';
 
 export const app = express();
 
+// Trust the single Nginx reverse proxy
+app.set('trust proxy', 1);
+
 // Security Headers, CORS & Body Limits
 app.disable('x-powered-by');
 app.use(securityHeaders);

@@ -1,0 +1,51 @@
+services:
+
+  mongodb:
+    image: mongo:7
+    env_file:
+      - ./mongo.integration.env
+    volumes:
+      - integration-mongo-data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--eval",
+          "db.adminCommand({ ping: 1 })"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: centrallog-backend:integration
+    env_file:
+      - ./backend/.env.integration
+    ports:
+      - "127.0.0.1:5001:5000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    image: centrallog-frontend:integration
+    ports:
+      - "127.0.0.1:5174:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  integration-mongo-data:

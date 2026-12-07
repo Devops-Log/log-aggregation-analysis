@@ -26,3 +26,6 @@ Thumbs.db
 # mongo.env
 mongo.env
 backend/.env.local
+# Integration environment secrets
+mongo.integration.env
+backend/.env.integration
