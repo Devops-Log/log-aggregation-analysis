@@ -2,14 +2,14 @@ import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { User } from '../models/User';
+import { getJwtSecret } from '../config/security';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'centrallog_devops_secret_jwt_2026';
-
+// Self-registration always creates a 'viewer'. A client-supplied role is
+// ignored (zod strips unknown keys) so nobody can register as 'admin'.
 const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
   email: z.string().email('Invalid email address'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
-  role: z.enum(['admin', 'viewer']).optional().default('viewer'),
 });
 
 const loginSchema = z.object({
@@ -25,7 +25,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const { name, email, password, role } = parseResult.data;
+    const { name, email, password } = parseResult.data;
 
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -33,11 +33,11 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const user = await User.create({ name, email, password, role });
+    const user = await User.create({ name, email, password, role: 'viewer' });
 
     const token = jwt.sign(
       { id: user._id, email: user.email, role: user.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 
@@ -80,7 +80,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
     const token = jwt.sign(
       { id: user._id, email: user.email, role: user.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 

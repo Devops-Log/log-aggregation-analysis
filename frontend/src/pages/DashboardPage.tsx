@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { API_BASE_URL } from '../config';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -66,6 +67,7 @@ interface PaginationData {
 
 export const DashboardPage: React.FC = () => {
   const { theme } = useTheme();
+  const { token } = useAuth();
 
   const [metrics, setMetrics] = useState<MetricsData | null>(null);
   const [logs, setLogs] = useState<LogItem[]>([]);
@@ -175,7 +177,12 @@ export const DashboardPage: React.FC = () => {
     try {
       const response = await fetch(`${API_BASE_URL}/logs/seed`, {
         method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('Only administrators can generate demonstration logs.');
+      }
 
       if (!response.ok) {
         throw new Error('Unable to generate demonstration logs.');

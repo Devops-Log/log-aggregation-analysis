@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import { User } from '../models/User';
 import { Log, LogLevel } from '../models/Log';
+import { getBootstrapAdmin } from './security';
 
 dotenv.config();
 
@@ -83,20 +84,35 @@ export const seedDatabase = async (dropExisting: boolean = true): Promise<void> 
   }
 
   // 1. Seed Default Admin User
+  // Development: admin@centrallog.local / password123 (well-known demo login).
+  // Production (REQUIRE_STRONG_SECRETS=true): only created from
+  // SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD; the password is never logged.
   console.log('[Seeder] Seeding default admin user...');
-  const adminEmail = 'admin@centrallog.local';
-  const existingAdmin = await User.findOne({ email: adminEmail });
+  const bootstrapAdmin = getBootstrapAdmin();
 
-  if (!existingAdmin) {
-    await User.create({
-      name: 'DevOps Lead',
-      email: adminEmail,
-      password: 'password123',
-      role: 'admin',
-    });
-    console.log(`[Seeder] Default admin created: ${adminEmail} / password123`);
+  if (!bootstrapAdmin) {
+    console.warn(
+      '[Seeder] SEED_ADMIN_PASSWORD not set (or shorter than 12 characters); skipping admin account creation.'
+    );
   } else {
-    console.log(`[Seeder] Default admin already exists: ${adminEmail}`);
+    const adminEmail = bootstrapAdmin.email;
+    const existingAdmin = await User.findOne({ email: adminEmail });
+
+    if (!existingAdmin) {
+      await User.create({
+        name: 'DevOps Lead',
+        email: adminEmail,
+        password: bootstrapAdmin.password,
+        role: 'admin',
+      });
+      console.log(
+        bootstrapAdmin.isDevDefault
+          ? `[Seeder] Default development admin created: ${adminEmail} / password123`
+          : `[Seeder] Admin created from SEED_ADMIN_* settings: ${adminEmail}`
+      );
+    } else {
+      console.log(`[Seeder] Default admin already exists: ${adminEmail}`);
+    }
   }
 
   // 2. Generate 60+ Realistic Logs across 5 services spanning past 48 hours

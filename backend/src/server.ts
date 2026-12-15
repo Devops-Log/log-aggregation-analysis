@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import { connectDB } from './config/db';
 import authRoutes from './routes/authRoutes';
 import logRoutes from './routes/logRoutes';
+import { assertProductionSecrets } from './config/security';
 
 dotenv.config();
 
@@ -32,6 +33,14 @@ app.get('/health', (req, res) => {
 // API Routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/logs', logRoutes);
+
+// Refuse to start with development secrets in production (strict mode)
+try {
+  assertProductionSecrets();
+} catch (error) {
+  console.error('[CentralLog Server] Security configuration error:', (error as Error).message);
+  process.exit(1);
+}
 
 // Connect DB & Start Server
 connectDB().then(() => {
