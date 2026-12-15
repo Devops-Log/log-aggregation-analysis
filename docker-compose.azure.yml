@@ -1,0 +1,76 @@
+# CentralLog production Compose file for the Azure VM.
+#
+# Differences from docker-compose.yml (local/university deployment):
+#   * Pulls pre-built, explicitly tagged images from Docker Hub (no build).
+#   * Only the Nginx frontend is published (host port 80). Nginx serves the
+#     React app and reverse-proxies /api/ to centrallog-backend:5000 on the
+#     internal Docker network, so VITE_API_BASE_URL=/api/v1 works unchanged.
+#   * Backend (5000) and MongoDB (27017) are NOT published on the host.
+#
+# BACKEND_IMAGE / FRONTEND_IMAGE come from the environment or from the .env
+# file that scripts/deploy-azure.sh writes after each successful deployment.
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: centrallog-mongodb
+    # Cap the WiredTiger cache so MongoDB leaves room for Node.js and Nginx
+    # on a 4 GiB VM.
+    command: ["mongod", "--wiredTigerCacheSizeGB", "1"]
+    env_file:
+      - ./mongo.env
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 })"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  backend:
+    image: "${BACKEND_IMAGE:?BACKEND_IMAGE must be set, e.g. city2484/centrallog-backend:42}"
+    container_name: centrallog-backend
+    env_file:
+      - ./backend/.env.local
+    environment:
+      NODE_ENV: production
+      PORT: "5000"
+      # Refuse the built-in dev JWT secret and never create the well-known
+      # demo admin (admin@centrallog.local / password123) on the public VM.
+      REQUIRE_STRONG_SECRETS: "true"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  frontend:
+    image: "${FRONTEND_IMAGE:?FRONTEND_IMAGE must be set, e.g. city2484/centrallog-frontend:42}"
+    container_name: centrallog-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+volumes:
+  mongo-data:
+    name: centrallog-mongo-data
+
+networks:
+  default:
+    name: centrallog-network

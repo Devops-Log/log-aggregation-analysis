@@ -1,0 +1,81 @@
+#cloud-config
+# CentralLog VM bootstrap. Rendered by Terraform templatefile().
+# Contains NO secrets: only the Jenkins deploy PUBLIC key and paths.
+
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - htop
+
+# Create the docker group before users so the deploy user can join it.
+groups:
+  - docker
+
+users:
+  - default
+  - name: ${deploy_username}
+    gecos: CentralLog Jenkins deployment
+    shell: /bin/bash
+    groups: [docker]
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "${deploy_ssh_public_key}"
+
+# 2 GiB swap file as a safety margin on a 4 GiB VM.
+swap:
+  filename: /swapfile
+  size: 2147483648
+  maxsize: 2147483648
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/60-centrallog.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      AllowUsers ${admin_username} ${deploy_username}
+
+  # Rotate container logs so they cannot fill the OS disk.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "3" },
+        "live-restore": true
+      }
+
+  # Idempotent Docker Engine + Compose plugin install (official Docker repo).
+  - path: /usr/local/sbin/centrallog-install-docker.sh
+    permissions: "0750"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+        echo "Docker and Compose already installed"
+        systemctl enable --now docker containerd
+        exit 0
+      fi
+      install -m 0755 -d /etc/apt/keyrings
+      curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+      chmod a+r /etc/apt/keyrings/docker.asc
+      . /etc/os-release
+      printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: %s\nComponents: stable\nSigned-By: /etc/apt/keyrings/docker.asc\n' \
+        "$VERSION_CODENAME" > /etc/apt/sources.list.d/docker.sources
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+      systemctl enable --now docker containerd
+
+runcmd:
+  - [bash, /usr/local/sbin/centrallog-install-docker.sh]
+  - [install, -d, -o, "${deploy_username}", -g, "${deploy_username}", -m, "0750", "${app_dir}", "${app_dir}/backend", "${app_dir}/backups"]
+  # Ubuntu 24.04 uses socket-activated sshd.
+  - [systemctl, try-reload-or-restart, ssh]
+
+final_message: "CentralLog VM bootstrap finished after $UPTIME seconds"
