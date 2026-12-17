@@ -241,7 +241,7 @@ export const LoginPage: React.FC = () => {
         <div className="mt-6 flex items-center justify-between border-t border-slate-200 pt-5 font-mono text-xs text-slate-500 dark:border-slate-800/80">
           <div className="flex items-center space-x-1">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-500" />
-            <span>256-bit TLS Encrypted</span>
+            <span>Secure account sign-in</span>
           </div>
           <span>MongoDB Integrated</span>
         </div>

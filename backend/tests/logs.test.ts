@@ -432,6 +432,12 @@ vi.mock('../src/config/db', () => ({
   connectDB: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../src/config/readiness', () => ({
+  databaseReady: vi.fn().mockResolvedValue(true),
+}));
+
+import { databaseReady } from '../src/config/readiness';
+
 let app: import('express').Express;
 let adminToken: string;
 let viewerToken: string;
@@ -465,6 +471,35 @@ beforeEach(async () => {
 });
 
 describe('Applications, X-API-Key Ingestion & Log Search API', () => {
+
+  it('keeps liveness available and returns 200 or 503 for database readiness', async () => {
+    expect((await request(app).get('/health')).status).toBe(200);
+    expect((await request(app).get('/ready')).status).toBe(200);
+    vi.mocked(databaseReady).mockResolvedValueOnce(false);
+    expect((await request(app).get('/ready')).status).toBe(503);
+  });
+
+  it('rejects a valid stream JWT supplied only in the URL', async () => {
+    const res = await request(app).get(`/api/v1/logs/stream?token=${encodeURIComponent(viewerToken)}`);
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects unauthenticated log listing', async () => {
+    const res = await request(app).get('/api/v1/logs');
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects unauthenticated log metrics', async () => {
+    const res = await request(app).get('/api/v1/logs/metrics');
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects unauthenticated log detail requests', async () => {
+    const res = await request(app)
+      .get('/api/v1/logs/507f1f77bcf86cd799439011');
+    expect(res.status).toBe(401);
+  });
+
   it('registers an application, returns raw key once, and hides hash on list', async () => {
     const createRes = await request(app)
       .post('/api/v1/applications')
@@ -627,7 +662,7 @@ describe('Applications, X-API-Key Ingestion & Log Search API', () => {
     // Filter by multi-level severity
     const levelRes = await request(app).get(
       '/api/v1/logs?level=ERROR,CRITICAL'
-    );
+    ).set('Authorization', `Bearer ${viewerToken}`);
     expect(levelRes.status).toBe(200);
     expect(levelRes.body.logs).toHaveLength(2);
     expect(levelRes.body.pagination.total).toBe(2);
@@ -635,12 +670,12 @@ describe('Applications, X-API-Key Ingestion & Log Search API', () => {
     // Filter by date range
     const dateRes = await request(app).get(
       '/api/v1/logs?from=2026-12-02T00:00:00.000Z&to=2026-12-03T23:59:59.000Z'
-    );
+    ).set('Authorization', `Bearer ${viewerToken}`);
     expect(dateRes.status).toBe(200);
     expect(dateRes.body.logs).toHaveLength(2);
 
     // Search by keyword / traceId
-    const searchRes = await request(app).get('/api/v1/logs?search=timeout');
+    const searchRes = await request(app).get('/api/v1/logs?search=timeout').set('Authorization', `Bearer ${viewerToken}`);
     expect(searchRes.status).toBe(200);
     expect(searchRes.body.logs).toHaveLength(1);
     expect(searchRes.body.logs[0].traceId).toBe('tr-103');
@@ -648,7 +683,7 @@ describe('Applications, X-API-Key Ingestion & Log Search API', () => {
     // Pagination + ascending sort
     const page1 = await request(app).get(
       `/api/v1/logs?applicationId=${appId}&sortBy=timestamp&sortOrder=asc&page=1&limit=2`
-    );
+    ).set('Authorization', `Bearer ${viewerToken}`);
     expect(page1.status).toBe(200);
     expect(page1.body.logs).toHaveLength(2);
     expect(page1.body.logs[0].traceId).toBe('tr-101');
@@ -663,7 +698,7 @@ describe('Applications, X-API-Key Ingestion & Log Search API', () => {
 
     // Fetch single log detail by ID
     const logId = page1.body.logs[0]._id as string;
-    const detailRes = await request(app).get(`/api/v1/logs/${logId}`);
+    const detailRes = await request(app).get(`/api/v1/logs/${logId}`).set('Authorization', `Bearer ${viewerToken}`);
     expect(detailRes.status).toBe(200);
     expect(detailRes.body.log.traceId).toBe('tr-101');
   });
@@ -691,7 +726,7 @@ describe('Applications, X-API-Key Ingestion & Log Search API', () => {
 
     const listRes = await request(app).get(
       `/api/v1/logs?applicationId=${appId}`
-    );
+    ).set('Authorization', `Bearer ${viewerToken}`);
     expect(listRes.status).toBe(200);
     expect(listRes.body.logs).toHaveLength(5);
     expect(listRes.body.logs[0].metadata.isSample).toBe(true);

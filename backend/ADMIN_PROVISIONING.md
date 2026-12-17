@@ -1,0 +1,5 @@
+# Administrator provisioning
+
+Run `node dist/scripts/create-admin.js` with explicit production environment settings and a JSON object on standard input containing `name`, `email`, and `password`. Keep the input outside shell history and process arguments. The command creates an administrator only when no administrator or matching email exists. Provisioning must be serialized across operators because the administrator existence check and creation are separate database operations.
+
+Public registration currently creates viewer accounts. On a production instance, anyone able to reach registration can create an account and read protected logs. A proposed production policy is to disable public registration by default, allow administrators to invite or create viewer accounts, and use expiring, single-use invitations if self-service onboarding is needed. This needs group approval. Implementing it would require a backend registration gate and administrator-managed invitation or account creation endpoints, plus frontend changes to hide the public sign-up link and show an invitation flow or an administrator account form.

@@ -1,0 +1,268 @@
+pipeline {
+    agent {
+        label 'rootless-docker'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 90, unit: 'MINUTES')
+    }
+
+    environment {
+        NODE_IMAGE = 'node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0'
+        TRIVY_IMAGE = 'aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+        BACKEND_IMAGE = 'centrallog-backend'
+        FRONTEND_IMAGE = 'centrallog-frontend'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    env.COMMIT_SHA = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
+                    env.RELEASE_TAG = "split-ci-${env.BUILD_NUMBER}-${env.COMMIT_SHA.take(12)}"
+                }
+            }
+        }
+
+        stage('Verify Docker') {
+            steps {
+                sh '''
+                    docker --version
+                    docker compose version
+                    docker context show
+                    docker info
+                    docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+                '''
+            }
+        }
+
+        stage('Install Backend Dependencies') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      -v "$WORKSPACE/backend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm ci
+                '''
+            }
+        }
+
+        stage('Backend Tests') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --network none \
+                      -e NODE_ENV=test \
+                      -e MONGO_URI=mongodb://127.0.0.1:27017/centrallog_test \
+                      -e JWT_SECRET=ci-test-only-secret-not-for-production \
+                      -v "$WORKSPACE/backend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm test
+                '''
+            }
+        }
+
+        stage('Backend Build') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --network none \
+                      -v "$WORKSPACE/backend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm run build
+                '''
+            }
+        }
+
+        stage('Install Frontend Dependencies') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      -v "$WORKSPACE/frontend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm ci --include=optional
+                '''
+            }
+        }
+
+        stage('Frontend Tests') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --network none \
+                      -e CI=true \
+                      -v "$WORKSPACE/frontend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm test
+                '''
+            }
+        }
+
+        stage('Frontend Lint') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --network none \
+                      -v "$WORKSPACE/frontend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm run lint
+                '''
+            }
+        }
+
+        stage('Frontend Build') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --network none \
+                      -e VITE_API_BASE_URL=/api/v1 \
+                      -v "$WORKSPACE/frontend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm run build
+                '''
+            }
+        }
+
+        stage('Dependency Security Audit') {
+            steps {
+                sh '''
+                    echo "Auditing backend dependencies..."
+
+                    docker run --rm \
+                      -v "$WORKSPACE/backend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm audit --audit-level=high
+
+                    echo "Auditing frontend dependencies..."
+
+                    docker run --rm \
+                      -v "$WORKSPACE/frontend:/app" \
+                      -w /app \
+                      "$NODE_IMAGE" npm audit --audit-level=high
+
+                    echo "Dependency security audit passed."
+                '''
+            }
+        }
+
+        stage('Build Backend Docker Image') {
+            steps {
+                sh '''
+                    docker build \
+                      -t "$BACKEND_IMAGE:$RELEASE_TAG" \
+                      ./backend
+                '''
+            }
+        }
+
+        stage('Build Frontend Docker Image') {
+            steps {
+                sh '''
+                    docker build \
+                      --build-arg VITE_API_BASE_URL=/api/v1 \
+                      -t "$FRONTEND_IMAGE:$RELEASE_TAG" \
+                      ./frontend
+                '''
+            }
+        }
+
+        stage('Verify Docker Images') {
+            steps {
+                sh '''
+                    docker image inspect "$BACKEND_IMAGE:$RELEASE_TAG"
+                    docker image inspect "$FRONTEND_IMAGE:$RELEASE_TAG"
+                '''
+            }
+        }
+
+        stage('Trivy Vulnerability Scanning') {
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p scan
+                    docker save -o scan/backend.tar "$BACKEND_IMAGE:$RELEASE_TAG"
+                    docker save -o scan/frontend.tar "$FRONTEND_IMAGE:$RELEASE_TAG"
+                    docker run --rm -v "$WORKSPACE/scan:/scan" "$TRIVY_IMAGE" image --input /scan/backend.tar --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL --exit-code 1 --format json --output /scan/backend.json
+                    docker run --rm -v "$WORKSPACE/scan:/scan" "$TRIVY_IMAGE" image --input /scan/frontend.tar --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL --exit-code 1 --format json --output /scan/frontend.json
+                    docker run --rm --network none -v "$WORKSPACE/scan:/scan:ro" "$NODE_IMAGE" node -e '
+                      const fs = require("fs");
+                      for (const name of ["backend", "frontend"]) {
+                        const report = JSON.parse(fs.readFileSync(`/scan/${name}.json`, "utf8"));
+                        if (!report.Results?.some(r => r.Class === "os-pkgs" && r.Type === "alpine")) process.exit(1);
+                        if (name === "backend" && !report.Results.some(r => r.Class === "lang-pkgs" && r.Type === "node-pkg")) process.exit(1);
+                      }
+                    '
+                '''
+            }
+        }
+
+        stage('Tag Docker Hub Images') {
+            steps {
+                sh '''
+                    docker tag "$BACKEND_IMAGE:$RELEASE_TAG" \
+                      "city2484/centrallog-backend:$RELEASE_TAG"
+
+                    docker tag "$FRONTEND_IMAGE:$RELEASE_TAG" \
+                      "city2484/centrallog-frontend:$RELEASE_TAG"
+                '''
+            }
+        }
+
+        stage('Publish Images and Archive Release Metadata') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'docker-hub-creds',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+                        export DOCKER_CONFIG="$(mktemp -d)"
+
+                        trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        printf '%s' "$DOCKER_TOKEN" | docker login \
+                          --username "$DOCKER_USER" \
+                          --password-stdin
+
+                        docker push "city2484/centrallog-backend:$RELEASE_TAG"
+
+                        docker push "city2484/centrallog-frontend:$RELEASE_TAG"
+
+                        BACKEND_DIGEST="$(docker buildx imagetools inspect "city2484/centrallog-backend:$RELEASE_TAG" --format '{{.Manifest.Digest}}')"
+                        FRONTEND_DIGEST="$(docker buildx imagetools inspect "city2484/centrallog-frontend:$RELEASE_TAG" --format '{{.Manifest.Digest}}')"
+                        export BACKEND_DIGEST FRONTEND_DIGEST
+                        docker run --rm --network none -e COMMIT_SHA -e BUILD_NUMBER -e RELEASE_TAG -e BACKEND_DIGEST -e FRONTEND_DIGEST \
+                          -v "$WORKSPACE/scripts:/scripts:ro" "$NODE_IMAGE" node /scripts/release.mjs create > release.json
+                    '''
+                }
+                archiveArtifacts artifacts: 'release.json', fingerprint: true, onlyIfSuccessful: true
+            }
+        }
+
+    }
+
+    post {
+        success {
+            echo 'CentralLog split CI completed successfully.'
+        }
+
+        failure {
+            echo 'CentralLog split CI failed. Check the stage logs.'
+        }
+
+        always {
+            echo 'CentralLog split CI execution finished.'
+        }
+    }
+}

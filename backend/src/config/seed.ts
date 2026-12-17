@@ -73,31 +73,32 @@ function generateTraceId(): string {
   return `tr-${Math.random().toString(36).substring(2, 11)}`;
 }
 
-export const seedDatabase = async (dropExisting: boolean = true): Promise<void> => {
+export const seedDatabase = async (): Promise<void> => {
+  if (process.env.NODE_ENV !== 'development') {
+    throw new Error('Demo database seeding requires explicit development mode.');
+  }
+
   console.log('[Seeder] Starting database seeding process...');
 
-  if (dropExisting) {
-    console.log('[Seeder] Dropping existing database collections...');
-    await User.deleteMany({});
-    await Log.deleteMany({});
+  const [userCount, logCount] = await Promise.all([
+    User.countDocuments(),
+    Log.countDocuments(),
+  ]);
+  if (userCount !== 0 || logCount !== 0) {
+    console.log('[Seeder] Existing data found. Skipping demo seeding.');
+    return;
   }
 
   // 1. Seed Default Admin User
   console.log('[Seeder] Seeding default admin user...');
   const adminEmail = 'admin@centrallog.local';
-  const existingAdmin = await User.findOne({ email: adminEmail });
-
-  if (!existingAdmin) {
-    await User.create({
-      name: 'DevOps Lead',
-      email: adminEmail,
-      password: 'password123',
-      role: 'admin',
-    });
-    console.log(`[Seeder] Default admin created: ${adminEmail} / password123`);
-  } else {
-    console.log(`[Seeder] Default admin already exists: ${adminEmail}`);
-  }
+  await User.create({
+    name: 'DevOps Lead',
+    email: adminEmail,
+    password: 'password123',
+    role: 'admin',
+  });
+  console.log('[Seeder] Development demo administrator created.');
 
   // 2. Generate 60+ Realistic Logs across 5 services spanning past 48 hours
   console.log('[Seeder] Generating 60+ realistic log documents...');
@@ -156,15 +157,19 @@ if (require.main === module || process.argv[1]?.replace(/\\/g, '/').endsWith('co
   (async () => {
     try {
       const connStr = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/centrallog';
-      console.log(`[Seeder] Connecting to MongoDB at ${connStr}...`);
+      console.log('[Seeder] Connecting to MongoDB...');
+      if (process.env.NODE_ENV !== 'development') {
+        throw new Error('Standalone demo seeding requires explicit development mode.');
+      }
+
       await mongoose.connect(connStr);
-      await seedDatabase(true);
-      await mongoose.disconnect();
+      await seedDatabase();
       console.log('[Seeder] Connection closed cleanly.');
-      process.exit(0);
     } catch (err) {
-      console.error('[Seeder] Error executing database seed script:', err);
-      process.exit(1);
+      console.error('[Seeder] Database seed script failed.');
+      process.exitCode = 1;
+    } finally {
+      await mongoose.disconnect();
     }
   })();
 }

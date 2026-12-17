@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { env } from './config/env';
 import { connectDB } from './config/db';
+import { databaseReady } from './config/readiness';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { sanitizeRequest } from './middleware/sanitize';
 import {
@@ -37,6 +38,16 @@ app.get('/health', (_req, res) => {
     status: 'ok',
     service: 'CentralLog API Server',
     timestamp: new Date().toISOString(),
+  });
+});
+
+// Database readiness check
+app.get('/ready', async (_req, res) => {
+  const ready = await databaseReady();
+
+  res.status(ready ? 200 : 503).json({
+    status: ready ? 'ready' : 'not_ready',
+    database: ready ? 'connected' : 'unavailable',
   });
 });
 

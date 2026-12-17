@@ -1,4 +1,4 @@
-import { RequestHandler, Router } from 'express';
+import { Router } from 'express';
 import {
   createLog,
   getLogById,
@@ -21,17 +21,6 @@ import {
 
 const router = Router();
 
-const attachQueryToken: RequestHandler = (req, _res, next) => {
-  if (
-    !req.headers.authorization &&
-    typeof req.query.token === 'string' &&
-    req.query.token.trim()
-  ) {
-    req.headers.authorization = `Bearer ${req.query.token.trim()}`;
-  }
-  next();
-};
-
 router.post('/ingest', apiKeyAuth, validate(ingestLogSchema), ingestLog);
 router.post(
   '/ingest/batch',
@@ -47,10 +36,10 @@ router.post(
   validate(seedLogsSchema),
   seedLogs
 );
-router.get('/metrics', getMetrics);
-router.get('/stream', attachQueryToken, protect, streamLogs);
-router.get('/:id', getLogById);
+router.get('/metrics', protect, getMetrics);
+router.get('/stream', protect, streamLogs);
+router.get('/:id', protect, getLogById);
 router.post('/', protect, createLog);
-router.get('/', getLogs);
+router.get('/', protect, getLogs);
 
 export default router;

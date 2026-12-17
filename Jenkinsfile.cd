@@ -1,0 +1,77 @@
+pipeline {
+    agent { label 'rootless-docker' }
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 45, unit: 'MINUTES')
+    }
+    parameters {
+        string(name: 'CI_BUILD_NUMBER', defaultValue: '', description: 'Successful CentralLog-CI release build number')
+    }
+    environment {
+        CI_JOB = 'CentralLog-CI'
+        AZURE_HOST = '172.198.74.235'
+        APP_DIR = '/opt/centrallog'
+        NODE_IMAGE = 'node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0'
+    }
+    stages {
+        stage('Checkout Deployment Files') {
+            steps { checkout scm }
+        }
+        stage('Select Verified CI Release') {
+            steps {
+                script {
+                    if (!(params.CI_BUILD_NUMBER ==~ /^[1-9][0-9]*$/)) error('A numeric successful CI build number is required')
+                    def selected = waitForBuild runId: "${env.CI_JOB}#${params.CI_BUILD_NUMBER}", propagate: false
+                    if (selected.result != 'SUCCESS') error('Selected CI build did not finish successfully')
+                }
+                copyArtifacts projectName: env.CI_JOB, selector: specific(params.CI_BUILD_NUMBER), filter: 'release.json', fingerprintArtifacts: true
+                sh '''
+                    set -eu
+                    docker run --rm -i --network none -e CI_BUILD_NUMBER -v "$WORKSPACE/scripts:/scripts:ro" \
+                      "$NODE_IMAGE" node /scripts/release.mjs refs < release.json > release-refs.txt
+                '''
+            }
+        }
+        stage('Deploy Verified Digests') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'azure-ssh-key', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
+                    file(credentialsId: 'azure-known-hosts', variable: 'KNOWN_HOSTS'),
+                    file(credentialsId: 'azure-mongo-env', variable: 'MONGO_ENV'),
+                    file(credentialsId: 'azure-backend-env', variable: 'BACKEND_ENV')
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        read -r backend_ref frontend_ref < release-refs.txt
+                        set -- -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS" -i "$SSH_KEY"
+                        host="$SSH_USER@$AZURE_HOST"
+                        incoming="$APP_DIR/.incoming-$BUILD_NUMBER"
+                        ssh "$@" "$host" "set -eu; umask 077; mkdir -p '$APP_DIR/backend' '$APP_DIR/backups'; mkdir '$incoming'"
+                        cleanup() {
+                            ssh "$@" "$host" "cd '$incoming' && rm -f mongo.env backend.env release.json docker-compose.azure.yml deploy-azure.sh mongo-backup.sh && rmdir '$incoming'"
+                        }
+                        trap 'cleanup "$@"' EXIT
+                        scp "$@" docker-compose.azure.yml scripts/deploy-azure.sh scripts/mongo-backup.sh release.json "$host:$incoming/"
+                        scp "$@" "$MONGO_ENV" "$host:$incoming/mongo.env"
+                        scp "$@" "$BACKEND_ENV" "$host:$incoming/backend.env"
+                        ssh "$@" "$host" "APP_DIR='$APP_DIR' RELEASE_DIR='$incoming' bash '$incoming/deploy-azure.sh' '$backend_ref' '$frontend_ref'"
+                        ssh "$@" "$host" "curl --fail --silent --show-error --max-time 5 http://127.0.0.1/api/ready >/dev/null"
+                    '''
+                }
+            }
+        }
+    }
+    post {
+        success {
+            writeFile file: 'deployment-result.txt', text: "SUCCESS CI build ${params.CI_BUILD_NUMBER}\n"
+            archiveArtifacts artifacts: 'release.json,deployment-result.txt', fingerprint: true
+        }
+        failure {
+            writeFile file: 'deployment-result.txt', text: "FAILURE CI build ${params.CI_BUILD_NUMBER}\n"
+            archiveArtifacts artifacts: 'deployment-result.txt', allowEmptyArchive: false
+        }
+    }
+}

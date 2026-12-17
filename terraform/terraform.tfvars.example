@@ -1,0 +1,24 @@
+# Copy to terraform.tfvars (git-ignored). No secrets: public-key paths and
+# source IP ranges only.
+
+location = "indiasouthcentral"
+vm_size  = "Standard_B2s"
+
+# PUBLIC keys only. The Jenkins deploy key is generated ON the university
+# Jenkins PC; only its .pub is copied here.
+admin_ssh_public_key_path  = "~/.ssh/centrallog_azure_admin.pub"
+deploy_ssh_public_key_path = "~/.ssh/centrallog_jenkins_university.pub"
+
+# University Jenkins PC public egress IP (/32).
+ssh_allowed_cidrs = [
+  "192.248.50.253/32",
+]
+
+http_allowed_cidrs = ["192.248.50.253/32"]
+
+os_disk_size_gb      = 32
+os_disk_storage_type = "StandardSSD_LRS"
+
+auto_shutdown_enabled  = true
+auto_shutdown_time     = "2300"
+auto_shutdown_timezone = "Sri Lanka Standard Time"

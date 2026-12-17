@@ -6,3 +6,6 @@ dist
 *.log
 npm-debug.log*
 .git
+src/pages/__tests__
+*.md
+*.tsbuildinfo

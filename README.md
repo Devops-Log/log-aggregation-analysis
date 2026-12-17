@@ -1,5 +1,7 @@
 # CentralLog — Distributed Log Aggregation & Observability Platform
 
+Deployment, release, security, backup, and operator procedures are documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
 [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/Vite_8-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)

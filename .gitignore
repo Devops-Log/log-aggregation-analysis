@@ -29,3 +29,13 @@ backend/.env.local
 # Integration environment secrets
 mongo.integration.env
 backend/.env.integration
+
+# Terraform local files and sensitive state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+crash.*.log

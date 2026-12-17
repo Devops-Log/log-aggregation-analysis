@@ -33,14 +33,18 @@ export const connectDB = async (): Promise<void> => {
   `[Database] Connected successfully to MongoDB: ${mongoose.connection.host}/${mongoose.connection.name}`
 );
 
-    // Automated database bootstrapper check
-    const userCount = await User.countDocuments();
-    const logCount = await Log.countDocuments();
+    // Demo data is permitted only in development.
+    if (process.env.NODE_ENV === 'development') {
+      const userCount = await User.countDocuments();
+      const logCount = await Log.countDocuments();
 
-    if (userCount === 0 || logCount === 0) {
-      console.log('[Database] Uninitialized database detected. Bootstrapping initial seed data...');
-      await seedDatabase(false);
-      console.log('[Database] Bootstrapper seeding completed.');
+      if (userCount === 0 && logCount === 0) {
+        console.log('[Database] Empty development database detected.');
+        await seedDatabase();
+        console.log('[Database] Development seeding completed.');
+      }
+    } else {
+      console.log('[Database] Automatic demo seeding disabled.');
     }
   } catch (error) {
     console.error('[Database] Connection failed:', error);
