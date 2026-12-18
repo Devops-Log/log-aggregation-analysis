@@ -153,7 +153,7 @@ pipeline {
         stage('Build Backend Docker Image') {
             steps {
                 sh '''
-                    docker build \
+                    docker build --no-cache \
                       -t "$BACKEND_IMAGE:$RELEASE_TAG" \
                       ./backend
                 '''
@@ -163,7 +163,7 @@ pipeline {
         stage('Build Frontend Docker Image') {
             steps {
                 sh '''
-                    docker build \
+                    docker build --no-cache \
                       --build-arg VITE_API_BASE_URL=/api/v1 \
                       -t "$FRONTEND_IMAGE:$RELEASE_TAG" \
                       ./frontend

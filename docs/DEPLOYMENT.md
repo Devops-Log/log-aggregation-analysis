@@ -4,7 +4,7 @@
 
 CentralLog uses a React and Vite frontend served by Nginx, an Express and TypeScript backend, and MongoDB. Nginx proxies `/api/v1/` to the backend and `/api/ready` to backend `/ready`. `/health` is backend process liveness. `/ready` requires a bounded MongoDB ping. The Azure Compose file publishes only the frontend on port 80. Backend and MongoDB remain on the Compose network. Production startup does not create demo users or logs.
 
-The backend image runs a non-root Node process in an Alpine runtime with production dependencies and no npm or npx. The frontend image contains built static files and Nginx. Both Dockerfiles use pinned base image digests and update Alpine packages during builds. Keep base pins current through reviewed image updates.
+The backend image runs a non-root Node process in an Alpine runtime with production dependencies and no npm or npx. The frontend image contains built static files and Nginx. Both Dockerfiles use pinned base image digests and update Alpine packages during builds. CI builds images without layer caching so security package updates are refreshed for every release. Keep base pins current through reviewed image updates.
 
 ## Independent Jenkins jobs
 
@@ -77,3 +77,5 @@ Three release metadata tests pass. Shell syntax checks pass for both deployment 
 - Independently verify the Azure SSH host key and SSH connectivity from the university network.
 - Run and verify the new CI job, archived release metadata, and the manual CD job.
 - Verify actual Azure deployment, readiness, backup, and rollback behavior.
+
+December 18 verification refreshed both image builds and Trivy databases. Cached images initially had six HIGH BusyBox package findings each. Uncached rebuilds resolved them, and both scans exited 0 with zero HIGH or CRITICAL findings. Backend coverage included Alpine and Node packages. Frontend runtime coverage included Alpine packages. Deployment regression checks, Terraform formatting and validation passed again. Live rollback completion remains outstanding.
