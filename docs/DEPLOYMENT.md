@@ -131,10 +131,12 @@ Grafana provisions the `Prometheus` datasource (`uid: centrallog-prometheus`) an
 
 ### Activating monitoring on the Azure VM (authorized change)
 
-Transfer `docker-compose.monitoring.yml`, `docker-compose.monitoring-app.yml`, and the `monitoring/` directory (excluding any local secrets) to `/opt/centrallog`. Generate private secret files directly on the VM without printing their contents:
+Transfer `docker-compose.monitoring.yml`, `docker-compose.monitoring-app.yml`, and the `monitoring/` directory (excluding any local secrets) to `/opt/centrallog`. On Windows, `scp -r` can create config subdirectories with mode `700`; set non-secret config directories to `755` and files to `644` so non-root monitoring containers can read them (keep `monitoring/secrets` strictly `700`). Generate private secret files directly on the VM without printing their contents:
 
 ```bash
 cd /opt/centrallog
+find monitoring -path monitoring/secrets -prune -o -type d -exec chmod 755 {} +
+find monitoring -path monitoring/secrets -prune -o -type f -exec chmod 644 {} +
 umask 077
 mkdir -p monitoring/secrets
 chmod 700 monitoring/secrets

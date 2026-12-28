@@ -43,7 +43,7 @@ services:
       - grafana-data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    networks: [monitoring]
+    networks: [monitoring, grafana-ui]
     mem_limit: 256m
     cpus: 0.25
     pids_limit: 150
@@ -129,6 +129,7 @@ volumes:
 networks:
   monitoring:
     internal: true
+  grafana-ui:
   application:
     external: true
     name: centrallog-network
