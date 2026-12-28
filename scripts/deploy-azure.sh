@@ -25,10 +25,22 @@ valid_image() {
     local digest="${1##*@sha256:}"
     [[ "$digest" =~ ^[a-f0-9]{64}$ && "$1" == "$2@sha256:$digest" ]]
 }
-valid_image "$NEW_BACKEND" "$BACKEND_REPO" || exit 2
-valid_image "$NEW_FRONTEND" "$FRONTEND_REPO" || exit 2
+valid_image "$NEW_BACKEND" "$BACKEND_REPO" || { echo 'Invalid backend repository@sha256 reference' >&2; exit 2; }
+valid_image "$NEW_FRONTEND" "$FRONTEND_REPO" || { echo 'Invalid frontend repository@sha256 reference' >&2; exit 2; }
 
 cd "$APP_DIR"
+# Host-owned overlays survive application releases and rollback independently.
+OVERLAYS=()
+if [ -e https.enabled ]; then
+    [ -r docker-compose.https-app.yml ] || { echo 'HTTPS overlay missing'; exit 2; }
+    OVERLAYS+=(-f "$APP_DIR/docker-compose.https-app.yml")
+    APP_URL=https://centrallog.indiasouthcentral.cloudapp.azure.com
+    export APP_URL
+fi
+if [ -e monitoring.enabled ]; then
+    [ -r docker-compose.monitoring-app.yml ] || { echo 'Monitoring overlay missing'; exit 2; }
+    OVERLAYS+=(-f "$APP_DIR/docker-compose.monitoring-app.yml")
+fi
 umask 077
 exec 9>"$APP_DIR/.deploy.lock"
 flock -n 9 || { echo 'Another deployment is in progress'; exit 2; }
@@ -42,25 +54,25 @@ if [ -n "${RELEASE_DIR:-}" ]; then
         if [ "$file" = backend.env ]; then target=backend/.env.local; fi
         if [ ! -s "$RELEASE_DIR/$file" ] ||
            { [ -e "$target" ] && ! cmp -s "$target" "$RELEASE_DIR/$file"; }; then
-            echo "Missing or changed $file; refusing deployment"
+            echo "Missing or changed $file; refusing deployment (reconcile the VM file and Jenkins credential intentionally before retrying)"
             exit 1
         fi
     done
     if [ ! -e mongo.env ]; then install -m 600 "$RELEASE_DIR/mongo.env" mongo.env; fi
     if [ ! -e backend/.env.local ]; then install -m 600 "$RELEASE_DIR/backend.env" backend/.env.local; fi
     chmod 600 mongo.env backend/.env.local
-    chmod 700 "$RELEASE_DIR/deploy-azure.sh" "$RELEASE_DIR/mongo-backup.sh"
+    chmod 700 "$RELEASE_DIR/deploy-azure.sh" "$RELEASE_DIR/mongo-backup.sh" "$RELEASE_DIR/check-readiness.sh"
     COMPOSE_FILE="$RELEASE_DIR/docker-compose.azure.yml"
     BACKUP_SCRIPT="$RELEASE_DIR/mongo-backup.sh"
 fi
 
 compose() {
-    docker compose -p "$DEPLOY_PROJECT" --project-directory "$APP_DIR" -f "$COMPOSE_FILE" "$@"
+    docker compose -p "$DEPLOY_PROJECT" --project-directory "$APP_DIR" -f "$COMPOSE_FILE" "${OVERLAYS[@]}" "$@"
 }
 
 publish_files() {
     if [ -n "${RELEASE_DIR:-}" ]; then
-        mv "$RELEASE_DIR/"{deploy-azure.sh,mongo-backup.sh,docker-compose.azure.yml,release.json} .
+        mv "$RELEASE_DIR/"{deploy-azure.sh,mongo-backup.sh,check-readiness.sh,docker-compose.azure.yml,release.json} .
         COMPOSE_FILE=docker-compose.azure.yml
     fi
 }
@@ -116,9 +128,13 @@ pull_images
 # ------------------------------------------------------------ health check
 check_health() {
     local attempts="${1:-${HEALTH_ATTEMPTS:-20}}" frontend api
+    local tls_args=()
+    if [ -e https.enabled ]; then
+        tls_args=(--resolve centrallog.indiasouthcentral.cloudapp.azure.com:443:127.0.0.1)
+    fi
     for attempt in $(seq 1 "$attempts"); do
-        frontend=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "${APP_URL}/" || true)
-        api=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "${APP_URL}/api/ready" || true)
+        frontend=$(curl -s "${tls_args[@]}" --max-time 5 -o /dev/null -w '%{http_code}' "${APP_URL}/" || true)
+        api=$(curl -s "${tls_args[@]}" --max-time 5 -o /dev/null -w '%{http_code}' "${APP_URL}/api/ready" || true)
 
         if [ "$frontend" = "200" ] && [ "$api" = "200" ]; then
             echo "Frontend health check (${APP_URL}/): PASSED"

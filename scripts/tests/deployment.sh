@@ -34,13 +34,14 @@ esac
 MOCK
 cat > "$tmp/bin/curl" <<'MOCK'
 #!/usr/bin/env bash
+echo "curl $*" >> calls
 if grep -q 'dddddddd' centrallog-frontend; then echo 503; else echo 200; fi
 MOCK
 chmod +x "$tmp/bin/"*
 
 stage() {
     mkdir -p "$RELEASE_DIR"
-    cp scripts/deploy-azure.sh docker-compose.azure.yml "$RELEASE_DIR/"
+    cp scripts/deploy-azure.sh scripts/check-readiness.sh docker-compose.azure.yml "$RELEASE_DIR/"
     echo fixture > "$RELEASE_DIR/mongo.env"
     echo fixture > "$RELEASE_DIR/backend.env"
     printf '{"buildNumber":"%s"}\n' "$1" > "$RELEASE_DIR/release.json"
@@ -89,3 +90,15 @@ stage 3
     reject "$frontend" 'Another deployment is in progress'
 ) 8>"$APP_DIR/.deploy.lock"
 echo 'Concurrent deployment rejection passed'
+test -x "$APP_DIR/check-readiness.sh"
+touch "$APP_DIR/https.enabled" "$APP_DIR/monitoring.enabled"
+cat > "$APP_DIR/docker-compose.https-app.yml" <<< 'services: {}'
+cat > "$APP_DIR/docker-compose.monitoring-app.yml" <<< 'services: {}'
+stage 4
+: > "$APP_DIR/calls"
+reject "$bad" 'Rollback completed successfully'
+grep -Fq "docker-compose.https-app.yml" "$APP_DIR/calls"
+grep -Fq "docker-compose.monitoring-app.yml" "$APP_DIR/calls"
+grep -Fq -- "--resolve centrallog.indiasouthcentral.cloudapp.azure.com:443:127.0.0.1" "$APP_DIR/calls"
+rm -f "$APP_DIR/https.enabled" "$APP_DIR/monitoring.enabled" "$APP_DIR/docker-compose.https-app.yml" "$APP_DIR/docker-compose.monitoring-app.yml"
+echo 'HTTPS and monitoring overlay preservation checks passed'

@@ -1,0 +1,24 @@
+{
+    admin localhost:2019
+    auto_https disable_certs
+}
+
+http://centrallog.indiasouthcentral.cloudapp.azure.com {
+    redir https://centrallog.indiasouthcentral.cloudapp.azure.com{uri} 308
+}
+
+https://centrallog.indiasouthcentral.cloudapp.azure.com {
+    tls /etc/caddy/certs/fullchain.pem /etc/caddy/certs/privkey.pem
+    @metrics path /metrics /metrics/* /api/metrics /api/metrics/*
+    respond @metrics 404
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+    reverse_proxy frontend:80 {
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-Host centrallog.indiasouthcentral.cloudapp.azure.com
+        flush_interval -1
+    }
+}

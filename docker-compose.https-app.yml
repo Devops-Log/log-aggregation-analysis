@@ -1,0 +1,16 @@
+# Host-owned opt-in overlay. Requires Docker Compose >= 2.24.4.
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./https/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.30.249.3
+
+networks:
+  edge:
+    external: true
+    name: centrallog-edge

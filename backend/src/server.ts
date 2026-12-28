@@ -3,6 +3,7 @@ import cors from 'cors';
 import { env } from './config/env';
 import { connectDB } from './config/db';
 import { databaseReady } from './config/readiness';
+import { createMetrics } from './config/metrics';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { sanitizeRequest } from './middleware/sanitize';
 import {
@@ -28,6 +29,11 @@ app.set('trust proxy', 1);
 // Security Headers, CORS & Body Limits
 app.disable('x-powered-by');
 app.use(securityHeaders);
+const metrics = createMetrics(process.env.METRICS_TOKEN_FILE);
+if (metrics) {
+  app.use(metrics.observe);
+  app.get('/metrics', metrics.scrape);
+}
 app.use(cors(createCorsOptions()));
 app.use(express.json({ limit: '1mb' }));
 app.use(sanitizeRequest);

@@ -38,6 +38,160 @@ The script verifies frontend `/` and backend readiness through `/api/ready`. On 
 
 First deployment has no previous release to roll back to. An inconsistent mix of saved state and running containers causes the script to stop for operator review. Inspect the deployment result and readiness before treating a release as complete. Jenkins and Azure execution have not been verified locally.
 
+## HTTPS edge and application release compatibility
+
+The optional HTTPS edge uses a separate Compose project (`centrallog-edge`) with Caddy, persistent `centrallog-caddy-data` and `centrallog-caddy-config` volumes, and a host-owned configuration. Nginx continues to serve React, API traffic, readiness and streaming. The host-owned `docker-compose.https-app.yml` overlays the application Compose file. Its loopback-only port 8080 is available for local diagnostics. Dedicated `centrallog-edge` network addresses identify Caddy as the only trusted HTTP proxy. Verify that `172.30.249.0/29` does not overlap an existing Docker or host network before creating it. Keep the two configured fixed addresses synchronized if the subnet must be changed.
+
+The default application Compose file and local development configuration retain their current HTTP behavior. On an HTTPS-enabled host, an empty `/opt/centrallog/https.enabled` marker makes `deploy-azure.sh` load the persisted overlay for both upgrade and rollback. A separate `monitoring.enabled` marker loads `docker-compose.monitoring-app.yml`. CD uploads neither overlay nor the edge configuration, which prevents application releases from replacing operator-controlled infrastructure. Both Jenkinsfiles disable stage restart so release selection and security gates run on each fresh build.
+
+### Certificate strategy and authorization boundary
+
+The supplied Caddyfile uses a trusted certificate supplied by the infrastructure owner. Place the full certificate chain and unencrypted private key in `https/certs/fullchain.pem` and `https/certs/privkey.pem`, with the private directory mode 700 and key mode 600. These files are ignored by Git. A certificate must cover `centrallog.indiasouthcentral.cloudapp.azure.com`, be unexpired, match its private key, and chain to a CA trusted by the operator and Jenkins agent. The mounted directory allows atomic replacement of its files during renewal. The owner must renew before expiry and reload Caddy after validating the replacement. Persistent Caddy volumes support a future approved ACME configuration but do not renew externally supplied certificates automatically.
+
+Current IP-restricted ports 80 and 22 cannot satisfy public HTTP-01 validation, and pending port 443 must be approved by the Azure owner for the existing trusted source CIDRs. TLS-ALPN-01 also requires CA reachability. DNS-01 requires control over `_acme-challenge` records. The Azure-owned `cloudapp.azure.com` domain does not give this project DNS-01 control merely by assigning the VM DNS label. Obtain an approved trusted certificate or an owned/delegated domain with authorized validation before enabling this configuration. Do not expose ports publicly to solve issuance implicitly. An organizational private CA is usable only when its trust chain is explicitly installed on every client and verification host. No `curl --insecure` bypass is used by deployment checks.
+
+### Authorized migration on the Azure VM
+
+These commands are a planned production change. They have not been run against Azure. Transfer the reviewed files with strict SSH to `/opt/centrallog`, including `docker-compose.https.yml`, `docker-compose.https-app.yml`, `https/Caddyfile`, `https/nginx.conf`, and `scripts/check-readiness.sh`. Stage certificates through the owner's approved secure channel. Keep the existing image digests in `/opt/centrallog/.env`. Require Compose 2.24.4 or newer for `!override`.
+
+Before migration, the infrastructure owner approves inbound TCP 443 from the existing approved CIDRs and verifies the full chain and DNS SAN. Record the current image references, readiness, deployment files and protected backend configuration. Create a protected snapshot without printing its contents.
+
+```bash
+cd /opt/centrallog
+umask 077
+snapshot=".operator-snapshots/https-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$snapshot"
+cp -p backend/.env.local "$snapshot/backend.env"
+cp -p .env docker-compose.azure.yml "$snapshot/"
+chmod 700 .operator-snapshots "$snapshot" https/certs
+chmod 600 https/certs/privkey.pem
+docker compose version
+bash /opt/centrallog/check-readiness.sh
+docker network ls
+ip route
+openssl x509 -in https/certs/fullchain.pem -noout -checkhost centrallog.indiasouthcentral.cloudapp.azure.com
+openssl x509 -in https/certs/fullchain.pem -noout -checkend 604800
+docker network create --subnet 172.30.249.0/29 centrallog-edge
+docker compose -p centrallog-edge -f docker-compose.https.yml run --rm --no-deps caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+Use a protected editor to change only `CORS_ORIGIN` in `backend/.env.local` to `https://centrallog.indiasouthcentral.cloudapp.azure.com`. Synchronize the exact updated file to Jenkins `azure-backend-env` through Credentials UI before future CD. Preserve `mongo.env` byte-for-byte. Normal CD still refuses environment drift. Do not deploy an old HTTP credential after this migration. For monitoring, synchronize any deliberately approved `METRICS_TOKEN_FILE` file changes with the corresponding app overlay instead of placing tokens in environment variables.
+
+The following application recreation replaces frontend/backend with the same saved immutable images. MongoDB remains running. Run monitoring alongside this overlay if already enabled by adding `-f docker-compose.monitoring-app.yml` to application Compose commands.
+
+```bash
+docker compose -p centrallog -f docker-compose.azure.yml -f docker-compose.https-app.yml config --quiet
+docker compose -p centrallog -f docker-compose.azure.yml -f docker-compose.https-app.yml up -d --no-build --pull never --no-deps --force-recreate backend frontend
+docker compose -p centrallog-edge -f docker-compose.https.yml up -d
+touch https.enabled
+APP_DIR=/opt/centrallog bash /opt/centrallog/check-readiness.sh
+curl --fail --silent --show-error --resolve centrallog.indiasouthcentral.cloudapp.azure.com:443:127.0.0.1 https://centrallog.indiasouthcentral.cloudapp.azure.com/api/ready
+curl --silent --head --resolve centrallog.indiasouthcentral.cloudapp.azure.com:80:127.0.0.1 http://centrallog.indiasouthcentral.cloudapp.azure.com/
+```
+
+Verify a 308 redirect, trusted HTTPS, login, protected logs and live stream from an approved client. Confirm `/metrics` and `/api/metrics` return 404 through Caddy. Successful readiness alone does not verify these workflows. Caddy has no access log configured. Verify the private key matches the certificate with the owner's certificate tooling before start. Keep the last working certificate files protected for certificate rollback.
+
+If migration fails, stop only the edge project (without `-v`), remove the empty `https.enabled` marker, restore `backend/.env.local` from the recorded protected snapshot, synchronize Jenkins's credential to that same file, and recreate frontend/backend from the base Compose file with the existing `.env` digests. Keep any monitoring overlay active. Validate HTTP readiness. Preserve all database and Caddy volumes. This explicitly authorized infrastructure rollback is separate from automatic application rollback. A normal application upgrade after HTTPS activation retains the HTTPS marker and edge configuration and verifies the previous application images through HTTPS during rollback.
+
+For certificate renewal, stage and validate replacement files without logging private content, atomically replace both files within `https/certs`, then run the following. Only the edge reloads.
+
+```bash
+docker compose -p centrallog-edge -f docker-compose.https.yml exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker compose -p centrallog-edge -f docker-compose.https.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+APP_DIR=/opt/centrallog bash /opt/centrallog/check-readiness.sh
+```
+
+## Monitoring and observability
+
+Monitoring runs as a separate Compose project (`centrallog-monitoring`) defined in `docker-compose.monitoring.yml` so monitoring updates, restarts, and storage stay independent of application deployments and rollbacks. Application-level Prometheus metrics are enabled opt-in via the host-owned `docker-compose.monitoring-app.yml` overlay when `/opt/centrallog/monitoring.enabled` exists.
+
+### Components, resource bounds, and security
+
+| Service | Pinned image | Limits | Purpose |
+| --- | --- | --- | --- |
+| `prometheus` | `prom/prometheus:v3.5.0` | 384 MiB / 0.35 vCPU | Scrapes metrics every 30 s, evaluates alert rules, stores TSDB (`7d` / `1GB` retention) in persistent volume. |
+| `grafana` | `grafana/grafana:12.1.1` | 256 MiB / 0.25 vCPU | Provisioned datasource and operations dashboard, loopback-bound (`127.0.0.1:3000:3000`), sign-up and anonymous access disabled. |
+| `node-exporter` | `prom/node-exporter:v1.9.1` | 64 MiB / 0.10 vCPU | Azure Linux host CPU, memory, root filesystem, and network metrics (read-only host mounts). |
+| `blackbox` | `prom/blackbox-exporter:v0.27.0` | 48 MiB / 0.10 vCPU | Internal HTTP readiness probe against `http://frontend/api/ready` on the Compose network. |
+| `cadvisor` (opt-in) | `gcr.io/cadvisor/cadvisor:v0.52.1` | 192 MiB / 0.20 vCPU | Profile `container-metrics`. Socket-free, non-privileged raw cgroup CPU/memory collector. |
+
+Core monitoring stays within 752 MiB RAM / 0.80 vCPU (944 MiB / 1.00 vCPU with optional cAdvisor), leaving headroom for MongoDB (1 GiB WiredTiger cache), Node.js, Nginx, and Caddy on a Standard B2s (4 GiB RAM + 2 GiB swap) VM.
+
+All monitoring containers drop Linux capabilities (`cap_drop: [ALL]`), set `no-new-privileges:true`, run read-only root filesystems, and attach to an internal `monitoring` network. Only Prometheus and Blackbox also join `centrallog-network` to reach `backend:5000` and `frontend:80`. No container mounts the Docker socket or runs privileged.
+
+- **MongoDB monitoring evaluation**: Rather than deploying a separate `mongodb_exporter` (which would consume additional memory and require dedicated cluster/admin monitoring credentials), MongoDB availability is exported directly by the backend as `centrallog_mongodb_up` via its existing bounded ping. This avoids extra database privileges and keeps credentials centralized.
+- **Application metrics security**: `backend/src/config/metrics.ts` (`prom-client`) activates only when `METRICS_TOKEN_FILE` is mounted as a Docker secret (`/run/secrets/metrics-token`). It rejects tokens shorter than 32 characters or containing whitespace at startup, verifies `Authorization: Bearer <token>` with `timingSafeEqual`, sets `Cache-Control: no-store`, and records only bounded labels (`method`, fixed route family `/api/v1/<family>/*` or `/health`/`/ready`/`unmatched`, and `status_class`). No logs, JWTs, emails, query strings, IDs, or passwords are exported. Both Nginx and Caddy return `404` for `/metrics`, `/metrics/*`, `/api/metrics`, and `/api/metrics/*`.
+- **Internal readiness probe scope**: Blackbox probes `http://frontend/api/ready` internally to avoid failing on IP-restricted external NSG rules or pending TLS certificates. External HTTPS availability must be verified separately from an approved client.
+- **cAdvisor tradeoff**: Without Docker socket access, cAdvisor exposes raw cgroup IDs rather than Docker container names or custom labels (and `container_label_.*` labels are dropped in Prometheus). Leave the `container-metrics` profile disabled and `monitoring/prometheus/cadvisor-targets.json` as `[]` until verified on the Azure Linux kernel/cgroup layout.
+- **Alert rules**: `monitoring/prometheus/alerts.yml` defines alerts for `CentralLogUnavailable`, `CentralLogMongoDBUnavailable`, `CentralLogHostHighCPU`, `CentralLogHostHighMemory`, `CentralLogHostLowDisk`, `CentralLogHighHTTPErrorRate`, and `CentralLogMonitoringTargetUnavailable`. Active firing alerts appear in Grafana; no external notification channels or credentials are configured.
+
+### Provisioned dashboards
+
+Grafana provisions the `Prometheus` datasource (`uid: centrallog-prometheus`) and the **CentralLog operations** dashboard (`monitoring/grafana/dashboards/centrallog.json`) covering VM CPU, RAM, root disk, network traffic, application and MongoDB availability, monitoring target status, API request rate, p95 response latency (including SSE stream lifetime), 4xx/5xx error rates, optional cAdvisor CPU/memory, and active firing alerts.
+
+### Activating monitoring on the Azure VM (authorized change)
+
+Transfer `docker-compose.monitoring.yml`, `docker-compose.monitoring-app.yml`, and the `monitoring/` directory (excluding any local secrets) to `/opt/centrallog`. On Windows, `scp -r` can create config subdirectories with mode `700`; set non-secret config directories to `755` and files to `644` so non-root monitoring containers can read them (keep `monitoring/secrets` strictly `700`). Generate private secret files directly on the VM without printing their contents:
+
+```bash
+cd /opt/centrallog
+find monitoring -path monitoring/secrets -prune -o -type d -exec chmod 755 {} +
+find monitoring -path monitoring/secrets -prune -o -type f -exec chmod 644 {} +
+umask 077
+mkdir -p monitoring/secrets
+chmod 700 monitoring/secrets
+openssl rand -hex 32 > monitoring/secrets/metrics-token
+openssl rand -base64 24 > monitoring/secrets/grafana-admin-password
+# Keep the parent directory mode 700 so unprivileged local host users cannot
+# traverse into it. Docker Compose file-based secrets are bind-mounted with
+# host ownership/mode, and Prometheus (UID 65534), Grafana (UID 472), and the
+# non-root backend user must be able to read their mounted secret file.
+# If sudo is unavailable for exact UID ownership with 0400, set 0644 strictly
+# inside the mode-700 directory:
+chmod 644 monitoring/secrets/metrics-token monitoring/secrets/grafana-admin-password
+```
+
+Apply the backend overlay (include `-f docker-compose.https-app.yml` as well when `https.enabled` is present), create the marker, and start the independent monitoring stack:
+
+```bash
+docker compose -p centrallog -f docker-compose.azure.yml -f docker-compose.monitoring-app.yml config --quiet
+docker compose -p centrallog -f docker-compose.azure.yml -f docker-compose.monitoring-app.yml up -d --no-build --pull never --no-deps --force-recreate backend
+touch monitoring.enabled
+docker compose -p centrallog-monitoring -f docker-compose.monitoring.yml config --quiet
+docker compose -p centrallog-monitoring -f docker-compose.monitoring.yml up -d
+```
+
+To enable cAdvisor later on Azure Linux, replace `monitoring/prometheus/cadvisor-targets.json` with `[{"targets":["cadvisor:8080"]}]` and start with `--profile container-metrics`.
+
+### Accessing Grafana from Windows via SSH tunnel
+
+Grafana listens only on VM loopback (`127.0.0.1:3000`). Open an SSH tunnel from PowerShell on Windows (enter the key passphrase securely when prompted; never paste it into chat or scripts):
+
+```powershell
+ssh -N -L 3000:127.0.0.1:3000 `
+  -o BatchMode=no `
+  -o IdentitiesOnly=yes `
+  -o StrictHostKeyChecking=yes `
+  -o UserKnownHostsFile="$HOME\.ssh\centrallog_known_hosts" `
+  -i "$HOME\.ssh\centrallog_windows" `
+  deploy@172.198.74.235
+```
+
+While the tunnel stays open, browse to `http://localhost:3000` and sign in as `admin` using the password stored in `/opt/centrallog/monitoring/secrets/grafana-admin-password` on the VM.
+
+## Required Azure NSG rules
+
+The Azure infrastructure owner manages Terraform and NSG rules. Preserve IP-restricted access unless explicitly approved otherwise.
+
+| Port | Protocol | Direction | Access | Source | Purpose |
+| --- | --- | --- | --- | --- | --- |
+| `22` | TCP | Inbound | Allow | Approved operator / Jenkins CIDRs | SSH deployment and Grafana tunnel |
+| `80` | TCP | Inbound | Allow | Approved client CIDRs | HTTP access / redirect to HTTPS |
+| `443` | TCP | Inbound | Allow (pending) | Approved client CIDRs | Trusted HTTPS edge via Caddy |
+| `5000` | TCP | Inbound | Deny | Any | Backend API (internal only) |
+| `27017` | TCP | Inbound | Deny | Any | MongoDB (internal only) |
+| `3000`, `9090`, `9100`, `9115`, `8080`, `2019` | TCP | Inbound | Do not expose | Any | Grafana, Prometheus, exporters, internal diagnostics, Caddy admin |
+
 ## Administrator and registration
 
 Build the backend image, supply production configuration, and run `node dist/scripts/create-admin.js` with a JSON object containing name, email, and password on standard input. Keep the input out of shell history, logs, and process arguments. The command refuses existing administrators and existing email addresses. Run provisioning serially because the existence checks and account creation are separate operations. See [backend/ADMIN_PROVISIONING.md](../backend/ADMIN_PROVISIONING.md).
@@ -61,21 +215,34 @@ bash scripts/tests/deployment.sh
 
 The deployment test substitutes local commands for Docker and curl in a temporary directory. It checks first installation, configuration drift, missing MongoDB, backup failure and rollback with the previous Compose file. Live Jenkins and Azure checks remain separate.
 
-## Final deployment checklist
+## Final deployment checklist and live verification plan
 
-Local verification recorded 38 passing backend tests, 14 passing frontend tests, successful production builds, and zero vulnerabilities in both npm audits. Frontend lint retained 14 warnings and zero errors. The December 15 image scans returned zero HIGH or CRITICAL findings, with Alpine and Node package coverage for the backend and Alpine coverage for the static frontend runtime. These results are snapshots and must be refreshed by CI for each release.
+### Local verification status
 
-The isolated registry test verified first deployment, a successful upgrade, administrator authentication, streaming, MongoDB backup creation, and restoration of one user into a separate disposable database. The failed upgrade reached the rollback path before interruption. Its final live rollback exit and post-rollback database persistence were not captured. The separate deployment regression suite passed first installation, configuration drift rejection, missing database rejection, backup failure rejection, rollback using the previous Compose file, and concurrent deployment rejection. Those regression checks substitute local commands for Docker and curl.
+Baseline verification recorded 38 passing backend unit/integration tests, 14 passing frontend tests, successful production builds, frontend lint with 14 warnings and zero errors, and passing npm audits. Image scans (December 18) with uncached rebuilds resolved prior BusyBox findings and exited 0 with zero HIGH or CRITICAL findings (Alpine + Node coverage for backend, Alpine coverage for static frontend runtime). These snapshots are refreshed by CI on every release.
 
-Three release metadata tests pass. Shell syntax checks pass for both deployment scripts and all embedded Jenkins shell blocks. Terraform formatting and validation pass. Full Jenkins declarative validation and actual CI/CD execution remain pending on Jenkins.
+Local monitoring, HTTPS, metrics, and release validation covers backend metrics unit tests (`backend/tests/metrics.test.ts`), release metadata tests (`scripts/tests/release.test.mjs`), staged deployment and overlay-preservation regression tests (`scripts/tests/deployment.sh`), Compose config validation, Caddyfile validation, and Prometheus config/alert-rule checks. See the final verification summary for exact commands and results from the current environment.
+
+### Live Azure verification plan
+
+Execute only after explicit owner approval (do not disrupt live traffic to simulate failures without authorization):
+
+1. **HTTPS certificate issuance and edge**: Confirm TCP 443 NSG rule for approved CIDRs, validate SAN/expiry/key match, activate `centrallog-edge` and `https.enabled`, confirm `308` redirect on port 80, trusted TLS on port 443, and `404` on `/metrics` and `/api/metrics`.
+2. **Administrator provisioning / verification**: Confirm whether an authorized admin already exists; if not, run `create-admin.js` serially with stdin JSON (no shell history or logs). Confirm demo seeding remains disabled.
+3. **Authentication and log workflows**: Sign in over HTTPS, verify RBAC boundaries, create/use an application key or synthetic log, confirm SSE live stream stays connected through Caddy + Nginx, and confirm `/api/ready` returns `{"status":"ready","database":"connected"}`.
+4. **Prometheus targets and Grafana dashboards**: Confirm `prometheus`, `node`, `backend`, `blackbox`, and `blackbox-exporter` report `up=1` (and `cadvisor` if enabled). Open Grafana through the Windows SSH tunnel and verify all panels populate with live data and alert rules evaluate cleanly.
+5. **MongoDB backup and restore verification**: Run `mongo-backup.sh`, confirm non-empty gzip integrity and restrictive permissions, and test `mongorestore` into a separate disposable MongoDB container/database (never over the live database). Verify document counts and drop only the disposable test instance.
+6. **Controlled rollback and post-rollback persistence**: In a scheduled maintenance window (or staging run), verify rollback restores the previous immutable image digests while keeping `https.enabled`, `monitoring.enabled`, and MongoDB volume data intact.
+7. **Final application health checks**: Confirm all application, edge, and monitoring containers are healthy, `/api/ready` returns HTTP 200, and monitoring remains running cleanly after rollback checks.
+
+### Remaining manual actions and limitations
 
 - Obtain group approval for the production viewer registration policy.
-- Configure HTTPS before public access or transmission of real credentials and sensitive logs.
-- Serialize administrator provisioning.
-- Rotate the previously exposed Jenkins inbound agent secret before remote deployment.
-- Configure and verify all Jenkins credentials and the Copy Artifact plugin.
-- Independently verify the Azure SSH host key and SSH connectivity from the university network.
-- Run and verify the new CI job, archived release metadata, and the manual CD job.
-- Verify actual Azure deployment, readiness, backup, and rollback behavior.
-
-December 18 verification refreshed both image builds and Trivy databases. Cached images initially had six HIGH BusyBox package findings each. Uncached rebuilds resolved them, and both scans exited 0 with zero HIGH or CRITICAL findings. Backend coverage included Alpine and Node packages. Frontend runtime coverage included Alpine packages. Deployment regression checks, Terraform formatting and validation passed again. Live rollback completion remains outstanding.
+- Obtain Azure owner approval for TCP 443 NSG rule and an approved trusted TLS certificate (or delegated domain for DNS-01) for `centrallog.indiasouthcentral.cloudapp.azure.com`.
+- Update `CORS_ORIGIN` in both `/opt/centrallog/backend/.env.local` and Jenkins `azure-backend-env` atomically when enabling HTTPS.
+- Rotate the previously exposed Jenkins inbound agent secret before remote deployment if not already completed.
+- Configure external notification routing (Alertmanager/SMTP/webhook) only after explicit approval of destination and credentials.
+- Off-VM encrypted backup replication is not yet configured; `/opt/centrallog/backups` shares the VM OS disk.
+- Without Docker socket access, optional cAdvisor reports raw cgroup IDs rather than Docker container names.
+- Internal Blackbox probes check `http://frontend/api/ready` rather than external HTTPS reachability.
+- Live Azure activation of HTTPS, monitoring, certificate renewal, and live rollback verification remain pending owner execution.

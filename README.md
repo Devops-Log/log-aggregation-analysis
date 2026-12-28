@@ -58,8 +58,20 @@ Log_Aggregation_and_Analysis/
 │   └── package.json
 ├── docs/
 │   ├── API_DOCUMENTATION.md
+│   ├── DEPLOYMENT.md
 │   └── MERN_DEVELOPMENT_PROGRESS.md
-└── docker-compose.yml
+├── https/                   # Optional Caddy HTTPS edge & proxy Nginx config
+├── monitoring/              # Prometheus, alerts, Blackbox, Grafana provisioning
+├── scripts/                 # Release metadata, Azure deploy, backup, readiness checks
+├── terraform/               # Azure VM, VNet, NSG, and cloud-init definitions
+├── docker-compose.yml
+├── docker-compose.azure.yml
+├── docker-compose.https.yml
+├── docker-compose.https-app.yml
+├── docker-compose.monitoring.yml
+├── docker-compose.monitoring-app.yml
+├── Jenkinsfile.ci
+└── Jenkinsfile.cd
 ```
 
 ---

@@ -1,0 +1,135 @@
+# Run independently with -p centrallog-monitoring. Requires the application network.
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+      - --query.max-concurrency=4
+      - --query.max-samples=1000000
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    secrets:
+      - metrics-token
+    networks: [monitoring, application]
+    mem_limit: 384m
+    cpus: 0.35
+    pids_limit: 100
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_LOG_LEVEL: warn
+      GF_SERVER_ROOT_URL: http://localhost:3000
+    ports:
+      - "127.0.0.1:3000:3000"
+    secrets:
+      - grafana-admin-password
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks: [monitoring, grafana-ui]
+    mem_limit: 256m
+    cpus: 0.25
+    pids_limit: 150
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - "/tmp:size=32m,mode=1777"
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/root
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/containerd/.+)($$|/)
+      - --collector.netdev.device-exclude=^(veth.*|docker.*|br-.*|lo)$$
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+    networks: [monitoring]
+    mem_limit: 64m
+    cpus: 0.10
+    pids_limit: 50
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    restart: unless-stopped
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    command: [--config.file=/etc/blackbox/blackbox.yml]
+    volumes:
+      - ./monitoring/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    networks: [monitoring, application]
+    mem_limit: 48m
+    cpus: 0.10
+    pids_limit: 50
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    restart: unless-stopped
+
+  # Opt-in Linux cgroup collector. No Docker socket or privileged access.
+  # Raw cgroup IDs are available; Docker names/network metadata may be absent.
+  cadvisor:
+    profiles: [container-metrics]
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    command:
+      - --docker=
+      - --docker_only=false
+      - --raw_cgroup_prefix_whitelist=/
+      - --store_container_labels=false
+      - --housekeeping_interval=30s
+      - --max_housekeeping_interval=60s
+      - --enable_metrics=cpu,memory
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+    networks: [monitoring]
+    mem_limit: 192m
+    cpus: 0.20
+    pids_limit: 100
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - "/tmp:size=16m,mode=1777"
+    restart: unless-stopped
+
+secrets:
+  metrics-token:
+    file: ./monitoring/secrets/metrics-token
+  grafana-admin-password:
+    file: ./monitoring/secrets/grafana-admin-password
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  monitoring:
+    internal: true
+  grafana-ui:
+  application:
+    external: true
+    name: centrallog-network
