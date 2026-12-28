@@ -1,7 +1,7 @@
 # Run independently with -p centrallog-monitoring. Requires the application network.
 services:
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:12.1.1
+    image: grafana/grafana:12.1.1@sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
@@ -55,8 +55,9 @@ services:
     restart: unless-stopped
 
   node-exporter:
-    image: prom/node-exporter:v1.9.1
+    image: prom/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
     command:
+      - --web.listen-address=172.30.248.1:9100
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
       - --path.rootfs=/host/root
@@ -65,8 +66,11 @@ services:
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - /:/host/root:ro,rslave
-    networks: [monitoring]
+      - /:/host/root:ro
+    # Linux host namespace is required for accurate VM network counters.
+    # Bind only the private monitoring bridge gateway, never all host addresses.
+    network_mode: host
+    pid: host
     mem_limit: 64m
     cpus: 0.10
     pids_limit: 50
@@ -76,7 +80,7 @@ services:
     restart: unless-stopped
 
   blackbox:
-    image: prom/blackbox-exporter:v0.27.0
+    image: prom/blackbox-exporter:v0.27.0@sha256:a50c4c0eda297baa1678cd4dc4712a67fdea713b832d43ce7fcc5f9bea05094d
     command: [--config.file=/etc/blackbox/blackbox.yml]
     volumes:
       - ./monitoring/blackbox.yml:/etc/blackbox/blackbox.yml:ro
@@ -93,7 +97,8 @@ services:
   # Raw cgroup IDs are available; Docker names/network metadata may be absent.
   cadvisor:
     profiles: [container-metrics]
-    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    cgroup: host
+    image: gcr.io/cadvisor/cadvisor:v0.52.1@sha256:f40e65878e25c2e78ea037f73a449527a0fb994e303dc3e34cb6b187b4b91435
     command:
       - --docker=
       - --docker_only=false
@@ -129,6 +134,10 @@ volumes:
 networks:
   monitoring:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.30.248.0/28
+          gateway: 172.30.248.1
   grafana-ui:
   application:
     external: true

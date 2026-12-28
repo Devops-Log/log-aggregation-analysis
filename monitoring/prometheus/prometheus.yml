@@ -13,7 +13,7 @@ scrape_configs:
 
   - job_name: node
     static_configs:
-      - targets: [node-exporter:9100]
+      - targets: [172.30.248.1:9100]
     sample_limit: 10000
 
   - job_name: backend
