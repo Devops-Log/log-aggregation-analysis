@@ -1,0 +1,60 @@
+groups:
+  - name: centrallog
+    rules:
+      - alert: CentralLogUnavailable
+        expr: probe_success{job="blackbox"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: CentralLog internal readiness is unavailable
+          description: Frontend-to-backend readiness has failed for two minutes.
+
+      - alert: CentralLogMongoDBUnavailable
+        expr: centrallog_mongodb_up{job="backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Application MongoDB readiness ping is failing
+
+      - alert: CentralLogHostHighCPU
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{job="node",mode="idle"}[5m]))) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: VM CPU utilization exceeds 85 percent
+
+      - alert: CentralLogHostHighMemory
+        expr: 100 * (1 - node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"}) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: VM memory utilization exceeds 85 percent
+
+      - alert: CentralLogHostLowDisk
+        expr: node_filesystem_avail_bytes{job="node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{job="node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"} < 0.15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: VM root filesystem has less than 15 percent available space
+
+      - alert: CentralLogHighHTTPErrorRate
+        expr: (sum(rate(centrallog_http_requests_total{job="backend",status_class="5xx"}[5m])) / clamp_min(sum(rate(centrallog_http_requests_total{job="backend"}[5m])), 0.001) > 0.05) and (sum(increase(centrallog_http_requests_total{job="backend"}[5m])) >= 20)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: API server error rate exceeds 5 percent
+          description: Requires at least 20 completed requests over five minutes.
+
+      - alert: CentralLogMonitoringTargetUnavailable
+        expr: up == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: A configured monitoring target is unavailable

@@ -1,0 +1,11 @@
+# Optional application overlay. Leave the monitoring project running during rollback.
+services:
+  backend:
+    environment:
+      METRICS_TOKEN_FILE: /run/secrets/metrics-token
+    secrets:
+      - metrics-token
+
+secrets:
+  metrics-token:
+    file: ./monitoring/secrets/metrics-token

@@ -3,6 +3,7 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
+        disableRestartFromStage()
         skipDefaultCheckout(true)
         timeout(time: 45, unit: 'MINUTES')
     }
@@ -46,19 +47,19 @@ pipeline {
                         set +x
                         set -eu
                         read -r backend_ref frontend_ref < release-refs.txt
-                        set -- -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS" -i "$SSH_KEY"
+                        set -- -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS" -i "$SSH_KEY"
                         host="$SSH_USER@$AZURE_HOST"
                         incoming="$APP_DIR/.incoming-$BUILD_NUMBER"
                         ssh "$@" "$host" "set -eu; umask 077; mkdir -p '$APP_DIR/backend' '$APP_DIR/backups'; mkdir '$incoming'"
                         cleanup() {
-                            ssh "$@" "$host" "cd '$incoming' && rm -f mongo.env backend.env release.json docker-compose.azure.yml deploy-azure.sh mongo-backup.sh && rmdir '$incoming'"
+                            ssh "$@" "$host" "cd '$incoming' && rm -f mongo.env backend.env release.json docker-compose.azure.yml deploy-azure.sh mongo-backup.sh check-readiness.sh && rmdir '$incoming'"
                         }
                         trap 'cleanup "$@"' EXIT
-                        scp "$@" docker-compose.azure.yml scripts/deploy-azure.sh scripts/mongo-backup.sh release.json "$host:$incoming/"
+                        scp "$@" docker-compose.azure.yml scripts/deploy-azure.sh scripts/mongo-backup.sh scripts/check-readiness.sh release.json "$host:$incoming/"
                         scp "$@" "$MONGO_ENV" "$host:$incoming/mongo.env"
                         scp "$@" "$BACKEND_ENV" "$host:$incoming/backend.env"
                         ssh "$@" "$host" "APP_DIR='$APP_DIR' RELEASE_DIR='$incoming' bash '$incoming/deploy-azure.sh' '$backend_ref' '$frontend_ref'"
-                        ssh "$@" "$host" "curl --fail --silent --show-error --max-time 5 http://127.0.0.1/api/ready >/dev/null"
+                        ssh "$@" "$host" "APP_DIR='$APP_DIR' bash '$APP_DIR/check-readiness.sh'"
                     '''
                 }
             }
