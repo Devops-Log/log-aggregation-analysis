@@ -127,7 +127,7 @@ case "$1" in
         ;;
     lint)
         for pipeline in Jenkinsfile.ci Jenkinsfile.cd; do
-            result=$(git show "8b74938:$pipeline" | request --form 'jenkinsfile=<-' "$base/pipeline-model-converter/validate")
+            result=$(git show "HEAD:$pipeline" | request --form 'jenkinsfile=<-' "$base/pipeline-model-converter/validate")
             if ! grep -Fxq 'Jenkinsfile successfully validated.' <<< "$result"; then
                 printf '%s\n' "$result" >&2
                 exit 1

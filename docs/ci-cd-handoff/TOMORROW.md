@@ -112,7 +112,7 @@ After teammate and deployment approval, open **CentralLog-CD → Build with Para
 
 ## Optional authenticated API
 
-Copy `jenkins-api.sh` to your university account, then run from a verified checkout of the branch. Use an existing authorized Jenkins API token via the hidden curl prompt. Use HTTPS or an approved trusted localhost tunnel, and keep certificate verification enabled. The script does not change job configurations. Use UI to verify SCM script paths and the source allowlist. The plugins endpoint may return 403 for a normal operator. Use the UI or ask the admin rather than changing privileges for this script.
+Run the included helper from the repository root on the university machine. Use an existing authorized Jenkins API token via the hidden curl prompt. Use HTTPS or an approved trusted localhost tunnel, and keep certificate verification enabled. The script does not change job configurations. Use UI to verify SCM script paths and the source allowlist. The plugins endpoint may return 403 for a normal operator. Use the UI or ask the admin rather than changing privileges for this script.
 
 ```bash
 # In the existing university checkout, or clone if it is absent:
@@ -120,11 +120,11 @@ Copy `jenkins-api.sh` to your university account, then run from a verified check
 git status --short --branch
 git rev-parse HEAD
 git ls-remote origin refs/heads/windows-finalization
-# Compare both SHAs to the reviewed commit at the top of this runbook.
+# Confirm both SHAs match and the checkout is the reviewed branch revision.
 
-export JENKINS_URL='https://APPROVED_JENKINS_HOST'
+export JENKINS_URL='http://localhost:8080'
 export JENKINS_USER='YOUR_JENKINS_USERNAME'
-api="$HOME/jenkins-api.sh"
+api=docs/ci-cd-handoff/jenkins-api.sh
 bash "$api" jobs
 bash "$api" verify-config
 bash "$api" plugins
@@ -152,7 +152,7 @@ The optional `verify-config` needs Python 3 and permission to read both job conf
 | --- | --- |
 | Agent offline / waiting for executor | Check new node is connected, label is exact, service user has Docker access, and a trusted executor is free. Ask the node owner where needed. |
 | Unknown step / rejected option | Confirm the exact plugin is active and core-compatible, then rerun controller lint. Use the controller's Snippet Generator for argument compatibility. |
-| npm or Trivy fails | Identify test/lint errors, vulnerability IDs, registry rate limits, Trivy DB download, or missing expected report coverage. Keep gates intact. The scan uses sequential commands under `set -e`, so backend failure can stop frontend scanning. Inspect the failing scan locally on the agent with approved access. Only release metadata is archived by current CI. |
+| npm or Trivy fails | Identify test/lint errors, vulnerability IDs, registry rate limits, Trivy DB download, or missing expected report coverage. Keep gates intact. The scan uses sequential commands under `set -e`, so backend failure can stop frontend scanning. Inspect the failing scan locally on the agent with approved access. CI archives infrastructure scan reports and exact image references. Successful releases also archive release.json. |
 | Push denied or digest unavailable | Check the approved account has push access to both repositories, and check Buildx under fresh Docker config. One image may already have been pushed on a partial failure. Select only an entirely successful CI artifact. |
 | Build not found / unable to copy | Verify root job names, the positive build number, result, effective CD Job/Read, source allowlist and artifact retention. If Copy Artifact permits CI but access still fails at waitForBuild, inspect the build authorization rather than changing Copy Artifact security mode. |
 | SSH permission/host-key failure | Check trusted host key, exact host, deploy username/key and owner-confirmed NSG/source IP. Do not disable strict checking. |
@@ -162,9 +162,9 @@ The optional `verify-config` needs Python 3 and permission to read both job conf
 
 - Use fresh builds. Both pipelines omit `disableRestartFromStage()`. A CD restart at Deploy can skip selection and consume stale workspace release files. Treat this as a follow-up hardening change for approved SCM review.
 - Deployment saves the image references atomically, then promotes four deployment files with a separate multi-file move. Failure in promotion can leave mismatched state. The upgrade path attempts rollback on Compose/readiness/save failures. The final deployment outcome and backup restoration still require owner-side verification.
-- Digest resolution reads unique but mutable release tags after the pushes. The digests are immutable once recorded. CI fingerprints are not cryptographic signatures or provenance attestations. The MongoDB `mongo:7` tag is outside both application-image scans. CI archives only `release.json` and leaves scan tarballs in the workspace. Review space and retention before repeat runs.
+- Digest resolution reads unique but mutable release tags after the pushes. The digests are immutable once recorded. CI fingerprints are not cryptographic signatures or provenance attestations. The MongoDB `mongo:7` tag is outside both application-image scans. CI archives infrastructure reports and release metadata. Application scan tarballs remain in the workspace. Review space and retention before repeat runs.
 
-## Evidence recorded tonight
+## Historical preparation checks
 
 - Clean isolated checkout of the requested commit, Git diff whitespace check, Groovy AST parsing for both Jenkinsfiles, Bash syntax for all 18 embedded shell steps, and Compose service/config validation with dummy digest values and env resolution skipped. Controller-side Declarative validation remains pending.
 - Three release tests passed. The mocked Bash deployment checks passed for first installation, changed configuration, missing MongoDB, backup failure, rollback and concurrent deployment rejection. The mocked checks never start containers or contact Azure.
@@ -172,7 +172,7 @@ The optional `verify-config` needs Python 3 and permission to read both job conf
 - Reused the previous backend/frontend builds, tests, lint, audits and image scan results recorded in `docs/DEPLOYMENT.md`. The new CI release will refresh all gates against its actual build inputs.
 - Fresh lockfile-only registry audits stayed below the HIGH threshold. Backend reported one moderate transitive `semver` finding (GHSA-rfgr-cjwv-66j6), and frontend reported zero. The previous zero-backend audit was a historical result.
 - The optional API helper passed Bash syntax checks and mocked job configuration, linter, queue and trigger-guard checks. Its responses still need verification against the university controller.
-- The editable diagram and SVG document the implemented flow. Neither Jenkins nor Azure was contacted tonight, and no images were published or project commits made.
+- The editable diagram and SVG document the implemented flow. The diagram shows the intended flow. Live CI/CD execution still needs verification on the university controller.
 
 ## Latest live configuration handoff
 
