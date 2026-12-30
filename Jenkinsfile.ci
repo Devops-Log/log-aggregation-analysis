@@ -151,6 +151,18 @@ pipeline {
             }
         }
 
+        stage('Infrastructure Security Gate') {
+            steps {
+                sh 'bash scripts/tests/infrastructure-scan.sh'
+                sh 'TRIVY_CACHE_DIR=scan/infrastructure-cache REPORT_DIR="scan/infrastructure-$BUILD_NUMBER" bash scripts/scan-infrastructure.sh --pull'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: "scan/infrastructure-${env.BUILD_NUMBER}/*.json,scan/infrastructure-${env.BUILD_NUMBER}/*.image.txt", allowEmptyArchive: true
+                }
+            }
+        }
+
         stage('Build Backend Docker Image') {
             steps {
                 sh '''

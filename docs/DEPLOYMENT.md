@@ -48,7 +48,7 @@ The default application Compose file and local development configuration retain 
 
 ### Certificate strategy and authorization boundary
 
-The supplied Caddyfile uses a trusted certificate supplied by the infrastructure owner. Place the full certificate chain and unencrypted private key in `https/certs/fullchain.pem` and `https/certs/privkey.pem`, with the private directory mode 700 and key mode 600. These files are ignored by Git. A certificate must cover `centrallog.indiasouthcentral.cloudapp.azure.com`, be unexpired, match its private key, and chain to a CA trusted by the operator and Jenkins agent. The mounted directory allows atomic replacement of its files during renewal. The owner must renew before expiry and reload Caddy after validating the replacement. Persistent Caddy volumes support a future approved ACME configuration but do not renew externally supplied certificates automatically.
+The supplied Caddyfile uses a trusted certificate supplied by the infrastructure owner. Place the full certificate chain and unencrypted private key in `https/certs/fullchain.pem` and `https/certs/privkey.pem`, with the certificate directory owned by the operator, group 65532, mode 750, and private key group 65532, mode 640. Caddy runs as UID/GID 65532; no other local user should belong to that group. These files are ignored by Git. A certificate must cover `centrallog.indiasouthcentral.cloudapp.azure.com`, be unexpired, match its private key, and chain to a CA trusted by the operator and Jenkins agent. The mounted directory allows atomic replacement of its files during renewal. The owner must renew before expiry and reload Caddy after validating the replacement. Persistent Caddy volumes support a future approved ACME configuration but do not renew externally supplied certificates automatically.
 
 Current IP-restricted ports 80 and 22 cannot satisfy public HTTP-01 validation, and pending port 443 must be approved by the Azure owner for the existing trusted source CIDRs. TLS-ALPN-01 also requires CA reachability. DNS-01 requires control over `_acme-challenge` records. The Azure-owned `cloudapp.azure.com` domain does not give this project DNS-01 control merely by assigning the VM DNS label. Obtain an approved trusted certificate or an owned/delegated domain with authorized validation before enabling this configuration. Do not expose ports publicly to solve issuance implicitly. An organizational private CA is usable only when its trust chain is explicitly installed on every client and verification host. No `curl --insecure` bypass is used by deployment checks.
 
@@ -67,8 +67,10 @@ snapshot=".operator-snapshots/https-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$snapshot"
 cp -p backend/.env.local "$snapshot/backend.env"
 cp -p .env docker-compose.azure.yml "$snapshot/"
-chmod 700 .operator-snapshots "$snapshot" https/certs
-chmod 600 https/certs/privkey.pem
+chmod 700 .operator-snapshots "$snapshot"
+sudo chgrp 65532 https/certs https/certs/privkey.pem
+chmod 750 https/certs
+chmod 640 https/certs/privkey.pem
 docker compose version
 bash /opt/centrallog/check-readiness.sh
 docker network ls
@@ -97,7 +99,7 @@ Verify a 308 redirect, trusted HTTPS, login, protected logs and live stream from
 
 If migration fails, stop only the edge project (without `-v`), remove the empty `https.enabled` marker, restore `backend/.env.local` from the recorded protected snapshot, synchronize Jenkins's credential to that same file, and recreate frontend/backend from the base Compose file with the existing `.env` digests. Keep any monitoring overlay active. Validate HTTP readiness. Preserve all database and Caddy volumes. This explicitly authorized infrastructure rollback is separate from automatic application rollback. A normal application upgrade after HTTPS activation retains the HTTPS marker and edge configuration and verifies the previous application images through HTTPS during rollback.
 
-For certificate renewal, stage and validate replacement files without logging private content, atomically replace both files within `https/certs`, then run the following. Only the edge reloads.
+For certificate renewal, preserve directory group 65532/mode 750 and key group 65532/mode 640. Stage and validate replacement files without logging private content, atomically replace both files within `https/certs`, then run the following. Only the edge reloads.
 
 ```bash
 docker compose -p centrallog-edge -f docker-compose.https.yml exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -113,13 +115,15 @@ Monitoring runs as a separate Compose project (`centrallog-monitoring`) defined 
 
 | Service | Pinned image | Limits | Purpose |
 | --- | --- | --- | --- |
-| `prometheus` | `prom/prometheus:v3.5.0` | 384 MiB / 0.35 vCPU | Scrapes metrics every 30 s, evaluates alert rules, stores TSDB (`7d` / `1GB` retention) in persistent volume. |
-| `grafana` | `grafana/grafana:12.1.1` | 256 MiB / 0.25 vCPU | Provisioned datasource and operations dashboard, loopback-bound (`127.0.0.1:3000:3000`), sign-up and anonymous access disabled. |
-| `node-exporter` | `prom/node-exporter:v1.9.1` | 64 MiB / 0.10 vCPU | Azure Linux host CPU, memory, root filesystem, and network metrics (read-only host mounts). |
-| `blackbox` | `prom/blackbox-exporter:v0.27.0` | 48 MiB / 0.10 vCPU | Internal HTTP readiness probe against `http://frontend/api/ready` on the Compose network. |
-| `cadvisor` (opt-in) | `gcr.io/cadvisor/cadvisor:v0.52.1` | 192 MiB / 0.20 vCPU | Profile `container-metrics`. Socket-free, non-privileged raw cgroup CPU/memory collector. |
+| `prometheus` | `prom/prometheus:v3.13.7` | 384 MiB / 0.35 vCPU | LTS release. Scrapes every 30 s, evaluates rules, stores TSDB (`7d` / `1GB`) in persistent volume. |
+| `grafana` | `city2484/centrallog-grafana:13.1.13-security1` | 256 MiB / 0.50 vCPU | Provisioned datasource/dashboard, loopback UI (`127.0.0.1:3000:3000`), no sign-up or anonymous access. |
+| `node-exporter` | `prom/node-exporter:v1.13.1` | 64 MiB / 0.10 vCPU | Azure Linux CPU, memory, root disk and network metrics. |
+| `blackbox` | `prom/blackbox-exporter:v0.30.0` | 48 MiB / 0.10 vCPU | Internal HTTP probe against `http://frontend/api/ready`. |
+| `cadvisor` (opt-in) | `ghcr.io/google/cadvisor:0.62.0` | 192 MiB / 0.20 vCPU | Socket-free, non-privileged raw cgroup CPU/memory collection. |
 
-Core monitoring has configured limits totaling 752 MiB RAM / 0.80 vCPU (944 MiB / 1.00 vCPU with optional cAdvisor). Caddy adds 128 MiB / 0.25 vCPU. MongoDB's 1 GiB WiredTiger cache is not a total process memory limit. Measure actual VM memory, swap and CPU credits before enabling optional cAdvisor; these limits are a budget, not evidence that production load fits a 4 GiB VM. All six added infrastructure images are pinned by registry digest as well as version; digest pinning does not replace vulnerability scanning and periodic updates.
+Core monitoring has configured limits totaling 752 MiB RAM / 1.05 vCPU (944 MiB / 1.25 vCPU with optional cAdvisor). Caddy 2.11.9 adds 128 MiB / 0.25 vCPU. MongoDB's 1 GiB WiredTiger cache is not a total process memory limit. Measure actual VM memory, swap and CPU credits before enabling optional cAdvisor; these limits are a budget, not evidence that production load fits a 4 GiB VM. All six infrastructure images are pinned by digest as well as version. The local security scans pass, and the three project-maintained images are published at the pinned digests. A real Jenkins run remains pending. See the security results and infrastructure rebuild instructions below.
+
+Grafana 13 timed out during fresh startup at 0.25 vCPU in the local check. At 0.50 vCPU and the same 256 MiB limit, readiness and authenticated provisioning passed in 28 seconds. Before using these image updates with existing monitoring data, take consistent backups of both monitoring volumes while their services are stopped; Grafana major-version database migrations must not be undone by merely selecting an older image. Restore the matching backup for an approved infrastructure rollback. No existing monitoring data was migrated during local testing.
 
 All monitoring containers drop Linux capabilities (`cap_drop: [ALL]`), set `no-new-privileges:true`, and run read-only root filesystems. Prometheus, Grafana, Blackbox and optional cAdvisor use an internal monitoring network. Prometheus and Blackbox also join `centrallog-network`; Grafana additionally uses a separate bridge for its loopback-only UI port. Node Exporter uses Linux host PID/network namespaces for accurate host counters but listens only on the private monitoring bridge gateway `172.30.248.1:9100`, not a public interface. Verify `172.30.248.0/28` does not overlap existing Docker/VNet/host routes; if changed, update both Compose IPAM/listen address and the Prometheus target. Its read-only root mount reports existing filesystems; newly mounted filesystems may require exporter recreation. Optional cAdvisor uses the host cgroup namespace. Host filesystem visibility requires trusted operators even with read-only mounts. No service explicitly mounts the Docker socket or runs privileged.
 
@@ -148,7 +152,7 @@ chmod 700 monitoring/secrets
 [ -s monitoring/secrets/grafana-admin-password ] || openssl rand -base64 24 > monitoring/secrets/grafana-admin-password
 # Keep the parent directory mode 700 so unprivileged local host users cannot
 # traverse into it. Docker Compose file-based secrets are bind-mounted with
-# host ownership/mode, and Prometheus (UID 65534), Grafana (UID 472), and the
+# host ownership/mode, and Prometheus (UID 65532), Grafana (UID 65532), and the
 # non-root backend user must be able to read their mounted secret file.
 # If sudo is unavailable for exact UID ownership with 0400, set 0644 strictly
 # inside the mode-700 directory:
@@ -169,7 +173,7 @@ docker compose -p centrallog-monitoring -f docker-compose.monitoring.yml up -d
 
 To enable cAdvisor later on Azure Linux, replace `monitoring/prometheus/cadvisor-targets.json` with `[{"targets":["cadvisor:8080"]}]` and start with `--profile container-metrics`.
 
-Validate actual `container_cpu_usage_seconds_total` and `container_memory_working_set_bytes` series before enabling that target. The socket-free profile started on Docker Desktop but did not produce these series even with the host cgroup namespace; it is not validated for Azure. Keep its target list empty and profile disabled until the infrastructure owner verifies the Linux host. Do not solve this by adding privileged mode or a Docker socket silently. API panels and error-rate alerts exclude `/health` and `/ready` so health probes cannot mask API errors.
+Validate actual `container_cpu_usage_seconds_total` and `container_memory_working_set_bytes` series before enabling that target. Follow-up local checks confirmed both per-container metric families without a Docker socket or privileged mode, using the host cgroup namespace and configured 192 MiB / 0.20-vCPU limits. Early probes missed the counters during startup; allow collector discovery and several collection intervals before judging an empty dashboard. This does not validate the Azure host: keep its target list empty and profile disabled until the infrastructure owner verifies that Linux host and the image passes the security gate. API panels and error-rate alerts exclude `/health` and `/ready` so health probes cannot mask API errors.
 
 ### Accessing Grafana from Windows via SSH tunnel
 
@@ -245,9 +249,45 @@ Current local validation (2026-12-28, Node 24.20.0, Docker Desktop 29.8.2, Compo
 | Isolated actual compiled backend + disposable MongoDB | Database readiness, unauthorized metrics 401, authorized metrics 200 and MongoDB gauge passed |
 | Prometheus/Blackbox/Grafana startup | Authenticated backend scrape, readiness probe, authenticated datasource and 12-panel dashboard provisioning passed |
 | Node Exporter against Docker Desktop Linux VM | CPU, memory and network series present using host namespace/private bridge listener |
-| Optional socket-free cAdvisor | No CPU/memory series in this environment; leave disabled pending Azure validation |
+| Optional socket-free cAdvisor | Follow-up confirmed raw per-container CPU/memory series under the configured limits; Azure validation remains pending |
 
-The first backend test attempt lacked the required test environment; the successful rerun used the same dummy values as CI. Windows Git Bash lacked `flock`, so deployment tests ran in Linux. Temporary integration containers and networks were removed; no production volumes were changed. The disposable certificate was trusted only by the test client, not installed system-wide. Frontend application source is unchanged; the historical frontend test/build/lint results are not represented as a fresh run. No new application images were published and no live deployment was performed. The new infrastructure scan attempt could not pull the existing pinned Trivy image because Docker Desktop failed DNS resolution for `production.cloudfront.docker.com`; no scan result was produced. Infrastructure image vulnerability scans and real VM resource measurements remain release prerequisites. The installed `prom-client` version currently carries an npm deprecation notice; migration to its maintained successor requires a separate compatibility review.
+The first backend test attempt lacked the required test environment; the successful rerun used the same dummy values as CI. Windows Git Bash lacked `flock`, so deployment tests ran in Linux. The disposable certificate was trusted only by the test client, not installed system-wide. Frontend source is unchanged; historical frontend test/build/lint results are not represented as a fresh run. No application images were published and no live deployment was performed. The initial scanner download DNS failure was resolved on retry. Real VM resource measurements remain pending. The installed `prom-client` version carries an npm deprecation notice; migration to its maintained successor requires a separate compatibility review.
+
+### Infrastructure security gate
+
+**Current remediation review:** The Grafana 13.1.13 source rebuild passed its local zero-finding scan and authenticated dashboard check with unsigned plugins disabled. The six-image Compose scan passed with zero HIGH and zero CRITICAL findings. Publication is complete; live deployment remains pending owner execution.
+
+`scripts/scan-infrastructure.sh` scans the exact six pinned edge/monitoring images, including optional cAdvisor. It uses the same pinned Trivy image as application CI, exports Linux/amd64 image archives, and scans OS and language packages without mounting the Docker socket. HIGH/CRITICAL findings, scanner failures, absent reports, missing Go-binary scan coverage, or missing expected OS coverage fail the gate. Comprehensive detection also scans upstream dependencies inside OS-packaged binaries. No findings are suppressed and no unfixed vulnerabilities are ignored. A 15-minute per-image timeout accommodates large image analysis; the first Grafana scan exceeded the scanner's shorter default timeout on Windows.
+
+`Jenkinsfile.ci` runs the gate before building/publishing application images and archives JSON results plus exact image references in a directory unique to the build. The database cache is reused, while stale build reports cannot be mistaken for new results. No Jenkins jobs or live settings were changed. The new stage still requires a real Jenkins execution for controller validation.
+
+Prerequisites are Bash, Docker CLI/daemon support for `docker image save --platform` (API 1.48 or newer), registry access and enough disk space for one image archive plus the vulnerability database. Run from the repository root in Linux Bash or Windows Git Bash:
+
+```bash
+bash scripts/tests/infrastructure-scan.sh
+bash scripts/scan-infrastructure.sh --pull
+```
+
+Gate regression tests passed for successful reports, finding failures, missing/stale reports, missing language coverage, immutable scanner pinning and archive cleanup. Final local JSON evidence is retained under `.operator-snapshots/remediation-final-scan/`; these reports and caches are excluded from Git. Passing configuration/startup checks does not override a failed security gate.
+
+All six exact Compose images passed the local HIGH/CRITICAL gate using the database updated at `2026-12-29T13:11:29Z`. The signature-enforcing Grafana 13.1.13 source rebuild also passed its live datasource/dashboard checks. The final scan of all six exact Compose references passed at `2026-12-30T01:17:47Z`. The earlier zero-finding Grafana 13.4 candidate was rejected because its Prometheus datasource required unsigned plugins. Each count is a package finding, not a count of distinct CVEs.
+
+| Service | Before HIGH | Final HIGH | Final CRITICAL |
+| --- | ---: | ---: | ---: |
+| Caddy | 22 | 0 | 0 |
+| Prometheus | 12 | 0 | 0 |
+| Grafana 13.1.13 | 98 | 0 | 0 |
+| Node Exporter | 6 | 0 | 0 |
+| Blackbox Exporter | 6 | 0 | 0 |
+| cAdvisor | 29 | 0 | 0 |
+
+`summary.json` under `.operator-snapshots/remediation-final-scan/` records each exact Compose image reference, report SHA-256, scan timestamp, OS detection and Go-binary coverage. Earlier reports remain under `.operator-snapshots/infrastructure-scan/` and `.operator-snapshots/infrastructure-baseline/`. The full-coverage final scans ran against image archives with a disposable Linux-backed cache, avoiding slow Windows file mapping. No exception, VEX suppression, ignored unfixed issue or metadata removal was used.
+
+Caddy and both exporters use patched Docker Hardened Images. Prometheus and cAdvisor are rebuilt from pinned upstream commits with patched Go toolchains/dependencies and checked-in locks. Grafana is rebuilt from a checksum-pinned upstream source archive with the unused Tempo backend removed, plus patched Go and Wolfi runtime. Prometheus dashboards remain supported. See [build recipes, publication and migration](../infrastructure/README.md).
+
+The three `city2484/centrallog-*` infrastructure images were published to Docker Hub and their remote manifest digests match Compose. CI explicitly invokes `--pull`; the local `--pull` registry gate passed for all six images on 2026-12-30. That option changes image acquisition only, not security checks. The existing application release pipeline and metadata schema are unchanged.
+
+Runtime checks passed trusted test TLS/redirect/header protection with non-root Caddy and restricted certificate permissions; Prometheus configuration and seven rules; authenticated backend scraping; Blackbox readiness; Grafana authenticated provisioning and its live Prometheus datasource; Node Exporter host metrics; and cAdvisor per-container CPU/memory series. Initial cAdvisor polling timed out before a follow-up diagnostic confirmed its counters. Verify discovery and collection on the Azure host before enabling the optional profile. No production service or data was modified.
 
 ### Exact operator sequence
 
@@ -258,14 +298,14 @@ Set-Location C:\Users\User\CentralLog-Final
 git status --short --branch
 git diff --check
 git diff --stat
-git add .gitattributes backend/package-lock.json docker-compose.https.yml docker-compose.monitoring.yml docs/DEPLOYMENT.md monitoring/prometheus/prometheus.yml monitoring/prometheus/alerts.yml monitoring/grafana/dashboards/centrallog.json
+git add .gitignore Jenkinsfile.ci docker-compose.https.yml docker-compose.monitoring.yml docs/DEPLOYMENT.md infrastructure scripts/scan-infrastructure.sh scripts/tests/infrastructure-scan.sh
 git diff --cached --stat
-git commit -m "fix(ops): validate monitoring and harden deployment preparation"
+git commit -m "build(ops): gate infrastructure images and validate updated services"
 git push origin windows-finalization
 ```
 
-2. Use the approved trusted branch in both Jenkins jobs. Run `CentralLog-CI`; wait for SUCCESS and archive the new `release.json`. Run `CentralLog-CD` with that CI build's number in `CI_BUILD_NUMBER`, after deployment authorization. This publishes/deploys the instrumented application through the existing security gates. Do not select build #2 for metrics activation. No new Jenkins job is needed.
-3. Scan all newly pinned infrastructure images with the team's Trivy HIGH/CRITICAL gate before VM activation. Resolve findings through reviewed image updates; do not suppress the gate. Confirm the two reserved subnets, memory budget, approved certificate and restricted 443 rule with the infrastructure owner. Monitoring can be activated independently while HTTPS prerequisites are pending.
+2. Confirm the published infrastructure image digests and the registry-pull gate result recorded in `infrastructure/README.md`. New vulnerabilities or unavailable images must still block CI. Use the approved trusted branch in both Jenkins jobs. Only after `CentralLog-CI` succeeds, select its build number in `CentralLog-CD`, after deployment authorization. Do not select historical build #2 for metrics activation. No new Jenkins job is needed.
+3. Confirm that a fresh scan of all six exact digests passes before VM activation. Do not suppress the gate. Confirm the two reserved subnets, memory budget, approved certificate and restricted 443 rule with the infrastructure owner. Once its security prerequisites are met, monitoring can be activated independently while HTTPS certificate prerequisites are pending.
 4. Package only reviewed, non-secret operations files and transfer them with strict host verification. Run from the repository root only after approval:
 
 ```powershell
@@ -307,6 +347,7 @@ Execute only after explicit owner approval (do not disrupt live traffic to simul
 
 ### Remaining manual actions and limitations
 
+- The three infrastructure images are published and the registry-pull gate passed. Run the committed branch through Jenkins before activating services. Fresh vulnerability findings still block release.
 - Obtain group approval for the production viewer registration policy.
 - Obtain Azure owner approval for TCP 443 NSG rule and an approved trusted TLS certificate (or delegated domain for DNS-01) for `centrallog.indiasouthcentral.cloudapp.azure.com`.
 - Update `CORS_ORIGIN` in both `/opt/centrallog/backend/.env.local` and Jenkins `azure-backend-env` atomically when enabling HTTPS.

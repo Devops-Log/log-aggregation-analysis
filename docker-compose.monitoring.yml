@@ -1,7 +1,7 @@
 # Run independently with -p centrallog-monitoring. Requires the application network.
 services:
   prometheus:
-    image: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    image: city2484/centrallog-prometheus:3.13.7-security1@sha256:3c49cc22785843464df228af15a259383e607b0f506c4f9c661370cf143d1d7a
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -24,10 +24,12 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:12.1.1@sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d
+    image: city2484/centrallog-grafana:13.1.13-security1@sha256:9c3d1de461fd9a6f178d9f3a144670ced7829c496c01589b451d83dcf3d748c8
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_SECURITY_ADMIN_PASSWORD: '$$__file{/run/secrets/grafana-admin-password}'
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: ''
+      GF_PLUGIN_PROMETHEUS_AS_EXTERNAL: 'false'
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
@@ -45,7 +47,7 @@ services:
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     networks: [monitoring, grafana-ui]
     mem_limit: 256m
-    cpus: 0.25
+    cpus: 0.50
     pids_limit: 150
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -55,7 +57,7 @@ services:
     restart: unless-stopped
 
   node-exporter:
-    image: prom/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
+    image: dhi.io/node-exporter:1.13.1@sha256:5981f6aee7a0dcb9ac6ccb74fd7aa265abbf1fe968bc491eb31512df929a3756
     command:
       - --web.listen-address=172.30.248.1:9100
       - --path.procfs=/host/proc
@@ -80,7 +82,7 @@ services:
     restart: unless-stopped
 
   blackbox:
-    image: prom/blackbox-exporter:v0.27.0@sha256:a50c4c0eda297baa1678cd4dc4712a67fdea713b832d43ce7fcc5f9bea05094d
+    image: dhi.io/blackbox-exporter:0.30.0@sha256:96949623ce81d32e07b5361a5f4fcc06709b0286a81578b67272fb03b81a62b1
     command: [--config.file=/etc/blackbox/blackbox.yml]
     volumes:
       - ./monitoring/blackbox.yml:/etc/blackbox/blackbox.yml:ro
@@ -98,7 +100,7 @@ services:
   cadvisor:
     profiles: [container-metrics]
     cgroup: host
-    image: gcr.io/cadvisor/cadvisor:v0.52.1@sha256:f40e65878e25c2e78ea037f73a449527a0fb994e303dc3e34cb6b187b4b91435
+    image: city2484/centrallog-cadvisor:0.62.0-security1@sha256:300cc9551d437e614315adca12915978e8ab07c67e17e73a6764f6a270e7f0f8
     command:
       - --docker=
       - --docker_only=false
@@ -130,6 +132,7 @@ secrets:
 volumes:
   prometheus-data:
   grafana-data:
+    name: centrallog-grafana-13-1-data
 
 networks:
   monitoring:

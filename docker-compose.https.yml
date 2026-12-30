@@ -1,7 +1,8 @@
 # Separate edge project. Certificate lifecycle is independent of app rollback.
 services:
   caddy:
-    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    image: dhi.io/caddy:2.11.9@sha256:30e5d672d8445178f6781ea16521bafaf672c40119bd866b22372c977441794a
+    user: '65532:65532'
     container_name: centrallog-caddy
     ports:
       - "80:80"

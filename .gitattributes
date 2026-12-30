@@ -3,3 +3,4 @@ Jenkinsfile* text eol=lf
 *.yml text eol=lf
 https/Caddyfile text eol=lf
 *.conf text eol=lf
+*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

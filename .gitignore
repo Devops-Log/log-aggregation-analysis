@@ -46,3 +46,6 @@ crash.*.log
 
 # Host-provisioned monitoring tokens and Grafana administrator password
 /monitoring/secrets/
+
+# Local and CI security reports/cache (archived by Jenkins).
+/scan/
