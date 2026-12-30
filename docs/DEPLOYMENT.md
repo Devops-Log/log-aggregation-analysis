@@ -357,3 +357,5 @@ Execute only after explicit owner approval (do not disrupt live traffic to simul
 - Without Docker socket access, optional cAdvisor reports raw cgroup IDs rather than Docker container names.
 - Internal Blackbox probes check `http://frontend/api/ready` rather than external HTTPS reachability.
 - Live Azure activation of HTTPS, monitoring, certificate renewal, and live rollback verification remain pending owner execution.
+
+The current university execution checklist, API helper, and editable architecture diagram are available in [the CI/CD handoff](ci-cd-handoff/TOMORROW.md). It includes the live CORS credential synchronization required before CD.
