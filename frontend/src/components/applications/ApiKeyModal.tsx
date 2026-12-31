@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, KeyRound, Terminal } from 'lucide-react';
 import { API_URL } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
@@ -21,6 +21,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
   isRotation = false,
 }) => {
   const toast = useToast();
+  const keyTextRef = useRef<HTMLDivElement>(null);
+  const curlTextRef = useRef<HTMLPreElement>(null);
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
 
@@ -63,7 +65,17 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       }
       toast.success(`${label} copied to clipboard.`);
     } catch {
-      toast.error('Clipboard access failed. Please copy manually.');
+      const element = target === 'key' ? keyTextRef.current : curlTextRef.current;
+      const selection = window.getSelection();
+      if (element && selection) {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        toast.error('Automatic copying is unavailable. The text is selected. Press Ctrl+C or use your browser Copy action.');
+      } else {
+        toast.error('Automatic copying is unavailable. Select the text and copy it manually.');
+      }
     }
   };
 
@@ -131,7 +143,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               )}
             </button>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-slate-300 bg-slate-950 px-4 py-3 font-mono text-xs text-emerald-400 dark:border-slate-700">
+          <div ref={keyTextRef} className="overflow-x-auto rounded-xl border border-slate-300 bg-slate-950 px-4 py-3 font-mono text-xs text-emerald-400 dark:border-slate-700">
             {apiKey}
           </div>
         </div>
@@ -160,7 +172,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
               )}
             </button>
           </div>
-          <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
+          <pre ref={curlTextRef} className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
             {curlSnippet}
           </pre>
         </div>
