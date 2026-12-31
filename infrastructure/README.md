@@ -53,7 +53,7 @@ docker buildx imagetools inspect city2484/centrallog-grafana:13.1.13-security1 -
 docker buildx imagetools inspect city2484/centrallog-cadvisor:0.62.0-security1 --format '{{.Manifest.Digest}}'
 ```
 
-Then run `bash scripts/scan-infrastructure.sh --pull` and the approved CI build. Anonymous pulling from dhi.io was verified with an empty Docker configuration. Private project repositories require read access on the Jenkins agent and deployment host; do not copy a CI write token onto the VM.
+Then run `bash scripts/scan-infrastructure.sh --pull` and the approved CI build. Earlier anonymous pulls succeeded, but the VM subsequently required authenticated DHI access. CI now logs in to dhi.io and Docker Hub through the existing docker-hub-creds binding in a disposable Docker configuration. The token must be valid for DHI access as well as application publishing. VM authentication was verified by the operator. Private project repositories require read access on the Jenkins agent and deployment host; do not copy a CI write token onto the VM.
 
 ## Runtime checks and migration
 
