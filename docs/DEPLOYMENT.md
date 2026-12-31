@@ -50,7 +50,7 @@ The default application Compose file and local development configuration retain 
 
 The supplied Caddyfile uses a trusted certificate supplied by the infrastructure owner. Place the full certificate chain and unencrypted private key in `https/certs/fullchain.pem` and `https/certs/privkey.pem`, with the certificate directory owned by the operator, group 65532, mode 750, and private key group 65532, mode 640. Caddy runs as UID/GID 65532; no other local user should belong to that group. These files are ignored by Git. A certificate must cover `centrallog.indiasouthcentral.cloudapp.azure.com`, be unexpired, match its private key, and chain to a CA trusted by the operator and Jenkins agent. The mounted directory allows atomic replacement of its files during renewal. The owner must renew before expiry and reload Caddy after validating the replacement. Persistent Caddy volumes support a future approved ACME configuration but do not renew externally supplied certificates automatically.
 
-Current IP-restricted ports 80 and 22 cannot satisfy public HTTP-01 validation, and pending port 443 must be approved by the Azure owner for the existing trusted source CIDRs. TLS-ALPN-01 also requires CA reachability. DNS-01 requires control over `_acme-challenge` records. The Azure-owned `cloudapp.azure.com` domain does not give this project DNS-01 control merely by assigning the VM DNS label. Obtain an approved trusted certificate or an owned/delegated domain with authorized validation before enabling this configuration. Do not expose ports publicly to solve issuance implicitly. An organizational private CA is usable only when its trust chain is explicitly installed on every client and verification host. No `curl --insecure` bypass is used by deployment checks.
+The Azure owner reports a verified Let's Encrypt certificate valid until 30 March 2027 and TCP 443 restricted to 192.248.50.253/32 and 111.223.186.4/32. The operator confirmed the certificate hostname, remaining validity, required file permissions and successful pull of the pinned Caddy image. Caddy activation is pending Jenkins coordination. Renewal is manual and remains the Azure owner's responsibility. Current IP-restricted ports 80 and 22 cannot satisfy public HTTP-01 validation. TLS-ALPN-01 also requires CA reachability. DNS-01 requires control over `_acme-challenge` records. The Azure-owned `cloudapp.azure.com` domain does not give this project DNS-01 control merely by assigning the VM DNS label. Obtain an approved trusted certificate or an owned/delegated domain with authorized validation before enabling this configuration. Do not expose ports publicly to solve issuance implicitly. An organizational private CA is usable only when its trust chain is explicitly installed on every client and verification host. No `curl --insecure` bypass is used by deployment checks.
 
 See [Caddy's ACME challenge requirements](https://caddyserver.com/docs/automatic-https#acme-challenges). The supplied-certificate mode leaves issuance and renewal with the certificate owner until a validation method is approved.
 
@@ -199,7 +199,7 @@ The Azure infrastructure owner manages Terraform and NSG rules. Preserve IP-rest
 | --- | --- | --- | --- | --- | --- |
 | `22` | TCP | Inbound | Allow | Approved operator / Jenkins CIDRs | SSH deployment and Grafana tunnel |
 | `80` | TCP | Inbound | Allow | Approved client CIDRs | HTTP access / redirect to HTTPS |
-| `443` | TCP | Inbound | Allow (pending) | Approved client CIDRs | Trusted HTTPS edge via Caddy |
+| `443` | TCP | Inbound | Allowed, owner confirmed | `192.248.50.253/32`, `111.223.186.4/32` | Caddy activation pending |
 | `5000` | TCP | Inbound | Deny | Any | Backend API (internal only) |
 | `27017` | TCP | Inbound | Deny | Any | MongoDB (internal only) |
 | `3000`, `9090`, `9100`, `9115`, `8080`, `2019` | TCP | Inbound | Do not expose | Any | Grafana, Prometheus, exporters, internal diagnostics, Caddy admin |
@@ -349,7 +349,7 @@ Execute only after explicit owner approval (do not disrupt live traffic to simul
 
 - The three infrastructure images are published and the registry-pull gate passed. Run the committed branch through Jenkins before activating services. Fresh vulnerability findings still block release.
 - Obtain group approval for the production viewer registration policy.
-- Obtain Azure owner approval for TCP 443 NSG rule and an approved trusted TLS certificate (or delegated domain for DNS-01) for `centrallog.indiasouthcentral.cloudapp.azure.com`.
+- Certificate and restricted TCP 443 prerequisites are complete according to the owner and operator checks. Coordinate Caddy activation with Jenkins configuration synchronization. Arrange manual certificate renewal before 30 March 2027.
 - Update `CORS_ORIGIN` in both `/opt/centrallog/backend/.env.local` and Jenkins `azure-backend-env` atomically when enabling HTTPS.
 - Rotate the previously exposed Jenkins inbound agent secret before remote deployment if not already completed.
 - Configure external notification routing (Alertmanager/SMTP/webhook) only after explicit approval of destination and credentials.
