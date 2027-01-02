@@ -119,7 +119,7 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            CentralLog Hub
+            CentralLog Hub New
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Enterprise DevOps Monitoring &amp; Observability

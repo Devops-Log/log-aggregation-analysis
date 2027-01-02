@@ -186,7 +186,7 @@ export const DashboardPage: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Observability Dashboard
+              Observability Dashboard Newly Changed
             </h1>
 
             <span
